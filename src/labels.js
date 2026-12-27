@@ -7,7 +7,7 @@ export class Labels {
   /** to: função (x,y px do vídeo centrado) -> [x,y] na tela */
   draw(W, H, dpr, face, faceA, hands, on, L, to, focal, hover, density, dt, off) {
     const g = this.g; if (this.cv.width !== Math.round(W * dpr) || this.cv.height !== Math.round(H * dpr)) { this.cv.width = Math.round(W * dpr); this.cv.height = Math.round(H * dpr); }
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); this.hits = []; if (!on) { this.st.clear(); return; }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); this.hits = []; if (off.ring) this.ring(off.ring); if (!on) { this.st.clear(); return; }
     const fs = Math.max(11.5, Math.min(16, H / 62)), items = [], seen = new Set(); this.fs = fs;
     if (face && faceA > .05) {
       const P = i => { const q = face.at(i), w = focal / (focal - q[2]); return to(q[0] * w, q[1] * w); }, E = [234, 454, 10, 152, 93, 323, 127, 356].map(P);
@@ -16,7 +16,8 @@ export class Labels {
       if (L.eye && !off.only) names.push('Globo ocular'); if (L.skin && !off.only && !off.head.has('Pele')) names.push('Pele');
       const cand = names.map(n => {
         let ps; if (n === 'Globo ocular') ps = this.man.eyes.map(e => ({ a: [e.c[0], e.c[1], e.c[2] + e.r * .7], g: 'eye', jaw: 0, i: -1 })); else if (n === 'Pele') ps = [{ a: [-7.2, 5, -1], g: 'skin', jaw: 0, i: -1 }, { a: [7.2, 5, -1], g: 'skin', jaw: 0, i: -1 }]; else ps = this.byName[n]; if (off.seen && ps[0].i >= 0) ps = ps.filter(p => off.seen(p.g, p.a[1])); if (!ps.length) return null;
-        const pts = ps.map(p => { const v = face.project(p.a, p.jaw, p.g === 'muscle' ? 1 : 0, focal), s = to(v[0], v[1]); return { x: s[0], y: s[1], z: v[2] }; });
+        let pts = ps.map(p => { const v = face.project(p.a, p.jaw, p.g === 'muscle' ? 1 : 0, focal), s = to(v[0], v[1]); return { x: s[0], y: s[1], z: v[2] }; });
+        if (off.inside) { pts = pts.filter(q => off.inside(q.x, q.y)); if (!pts.length) return null; }
         return { n, g: ps[0].g, ids: ps.map(p => p.i), pts };
       }).filter(Boolean);
       const tw = n => this.w['m' + fs + n] ??= (g.font = `650 ${fs}px "Segoe UI Variable Text","Segoe UI",sans-serif`, g.measureText(n).width);
@@ -34,7 +35,7 @@ export class Labels {
       const O = h.O.map(q => { const w = focal / (focal - q[2]); return to(q[0] * w, q[1] * w); }), xs = O.map(o => o[0]), a = Math.min(...xs), b = Math.max(...xs), hx = (a + b) / 2, big = b - a + Math.max(...O.map(o => o[1])) - Math.min(...O.map(o => o[1])) > 330;
       let side = hx < W / 2 ? 'L' : 'R'; const need = fs * 11; if (side === 'L' && a < need) side = 'R'; else if (side === 'R' && W - b < need) side = 'L';
       const col = side === 'L' ? a - 34 : b + 34, F = ['polegar', 'indicador', 'médio', 'anelar', 'mínimo'];
-      const add = (n, idx, g = 'handBone') => { if (off.only && (n !== off.only || off.where !== 'hand')) return; if (off.seen && !off.seen(g, -this.man.hand.parts[idx].c[1] / 10)) return; if (!L[g] || off.hand.has(this.man.hand.parts[idx].name)) return; const q = h.point(this.man.hand.parts[idx].bone ?? idx, this.man.hand.parts[idx].c, focal), s = to(q[0], q[1]); items.push({ k: 'h' + hi + n, n, g, ids: [], hid: idx, side, ax: s[0], ay: s[1], col, a: h.alpha, grp: 'h' + hi }); };
+      const add = (n, idx, g = 'handBone') => { if (off.only && (n !== off.only || off.where !== 'hand')) return; if (off.seen && !off.seen(g, -this.man.hand.parts[idx].c[1] / 10)) return; if (!L[g] || off.hand.has(this.man.hand.parts[idx].name)) return; const q = h.point(this.man.hand.parts[idx].bone ?? idx, this.man.hand.parts[idx].c, focal), s = to(q[0], q[1]); if (off.inside && !off.inside(s[0], s[1])) return; items.push({ k: 'h' + hi + n, n, g, ids: [], hid: idx, side, ax: s[0], ay: s[1], col, a: h.alpha, grp: 'h' + hi }); };
       add('Falange distal', 23); add('Falange média', 19); add('Falange proximal', 16); add('Metacarpo', 10); add('Falange distal do polegar', 22); add('Falange proximal do polegar', 13); add('Metacarpo do polegar', 8);
       if (off.only || (big && density > 1)) (off.only ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 4, 5, 6, 7]).forEach(i => add(this.man.hand.parts[i].name, i)); else { const c = [6, 0, 1, 2, 4, 5, 7, 3].find(i => !off.hand.has(this.man.hand.parts[i].name)); if (c !== undefined) add('Ossos do carpo', c); }
       if (L.handMuscle && density > 1) this.man.hand.parts.forEach((p, i) => { if (p.g === 'handMuscle' && !items.some(t => t.k === 'h' + hi + p.name)) { p.bone = /polegar/.test(p.name) ? 8 : /mínimo/.test(p.name) ? 12 : 10; add(p.name, i, 'handMuscle'); } });
@@ -61,6 +62,10 @@ export class Labels {
       this.hits.push({ k: t.k, n: t.n, g: t.g, ax: t.ax, ay: t.ay, ids: t.ids, hid: t.hid, x0: L0 ? s.x - w - 4 : s.x - 4, x1: L0 ? s.x + 4 : s.x + w + 4, y0: s.y - gap / 2, y1: s.y + gap / 2 });
     }
     g.globalAlpha = 1; for (const k of this.st.keys()) if (!seen.has(k)) this.st.delete(k);
+  }
+  /** Aro da lente. */
+  ring({ x, y, r }) {
+    const g = this.g; g.globalAlpha = 1; for (const [c, lw, d] of [['rgba(0,0,0,.35)', 7, 1], ['#dfe9ff', 2.5, 0], ['rgba(127,176,255,.5)', 1.5, -4]]) { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.arc(x, y, Math.max(1, r + d), 0, 7); g.stroke(); }
   }
   hit(x, y) { return this.hits.find(h => x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1) ?? this.hits.map(h => [Math.hypot(h.ax - x, h.ay - y), h]).filter(a => a[0] < 14).sort((a, b) => a[0] - b[0])[0]?.[1]; }
 }

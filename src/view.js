@@ -24,6 +24,7 @@ export class View {
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const scene = (g, m) => { const s = new THREE.Scene(), o = new THREE.Mesh(g, m); o.frustumCulled = false; s.add(o); s.u = m.uniforms; return s; };
     this.bg = scene(tri, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SH.bgVert, fragmentShader: SH.bgFrag, uniforms: this.vid, depthTest: false, depthWrite: false }));
+    this.lens = scene(tri, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SH.bgVert, fragmentShader: SH.lensFrag, uniforms: { uV: this.vid.uV, uLens: U(new THREE.Vector3()), uSize: U(new THREE.Vector2()) }, depthTest: false, depthWrite: false, transparent: true }));
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
     this.comp = scene(tri, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SH.bgVert, fragmentShader: SH.compFrag, uniforms: { uX: U(this.rt.texture), uTexel: U(new THREE.Vector2()), uExpo: U(1) }, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor }));
     this.S = {};
@@ -44,12 +45,13 @@ export class View {
   }
   draw(s, gain) { if (gain <= .003) return; this.drew = true; s.u.uGain.value = gain; this.r.render(s, this.cam); }
   /** Prepara os desenhos com corte sem travar a imagem. */
-  async warm() { for (const s of [this.S.bone.s, this.S.bone.sc, this.S.handBone.s, this.S.handBone.sc, this.eyes[0].s, this.maskC, this.S.bone.xc, ...Object.values(this.S).flatMap(q => [q.s, q.sc, q.x, q.xc]), ...this.eyes.flatMap(e => [e.s, e.x])]) await this.r.compileAsync(s, this.cam); }
+  async warm() { for (const s of [this.lens, this.S.bone.s, this.S.bone.sc, this.S.handBone.s, this.S.handBone.sc, this.eyes[0].s, this.maskC, this.S.bone.xc, ...Object.values(this.S).flatMap(q => [q.s, q.sc, q.x, q.xc]), ...this.eyes.flatMap(e => [e.s, e.x])]) await this.r.compileAsync(s, this.cam); }
   /** Cena de um grupo, já com o corte da camada quando houver. */
   pick(g, m, cut) { const q = this.S[g][cut ? m + 'c' : m]; if (cut) q.u.uCut.value.set(cut[0], cut[1]); return q; }
   /** ghost: segundo desenho dos mesmos grupos (raio-X do que já foi retirado); mask: corte da máscara, undefined = sem máscara.
+   *  lens: { x, y, r, w, h } em px do quadro; fora dela aparece só o vídeo.
    *  L: { bone:[modo,ganho], ... } modo 'x' (raio-X) ou 's' (sólido) */
-  render(face, faceA, hands, L, dark, focal, ghost = {}, mask = null) {
+  render(face, faceA, hands, L, dark, focal, ghost = {}, mask = null, lens = null) {
     const u = this.u, r = this.r; u.uView.value.set(this.vw / 2, this.vh / 2, focal); r.clear(); r.render(this.bg, this.cam);
     if (face && faceA > .01) {
       u.uC.value = face.uC; u.uS.value = face.uS; u.uE.value = face.uE; u.uScale.value.fromArray(face.scale); u.uJaw.value.fromArray(face.uJaw); u.uBias.value = .45 * face.T.s / 4000; u.uModel.value.fromArray(face.uModel);
@@ -61,6 +63,7 @@ export class View {
     head('s'); hand('s');
     // raio-X do rosto e das mãos num único acúmulo HDR
     r.setRenderTarget(this.rt); r.clear(); this.drew = false; head('x'); hand('x'); r.setRenderTarget(null); if (this.drew) r.render(this.comp, this.cam);
+    if (lens) { this.lens.u.uLens.value.set(lens.x, lens.y, lens.r); this.lens.u.uSize.value.set(lens.w, lens.h); r.render(this.lens, this.cam); }
   }
 }
 // sólidos: o que fica na frente primeiro, para a placa descartar o que está escondido

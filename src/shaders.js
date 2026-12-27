@@ -143,6 +143,9 @@ void main(){ if(vPart==uEar) discard;
 export const bgVert = `out vec2 vUv; void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`;
 export const bgFrag = `in vec2 vUv; uniform sampler2D uV; uniform float uDim; out vec4 o; void main(){o=vec4(texture(uV,vec2(vUv.x,1.-vUv.y)).rgb*uDim,1.);}`;
 
+// lente: cobre com o vídeo tudo o que está fora do círculo (xy centro e z raio, em px do quadro)
+export const lensFrag = `in vec2 vUv; uniform sampler2D uV; uniform vec3 uLens; uniform vec2 uSize; out vec4 o; void main(){float a=smoothstep(uLens.z-1.,uLens.z+1.,distance(vUv*uSize,uLens.xy)); if(a<=0.) discard; o=vec4(texture(uV,vec2(vUv.x,1.-vUv.y)).rgb,a);}`;
+
 // acumula o raio-X em alta faixa dinâmica e funde como luz (screen) com um brilho suave
 export const compFrag = `in vec2 vUv; uniform sampler2D uX; uniform vec2 uTexel; uniform float uExpo; out vec4 o;
 vec3 b(float l,float r){ vec2 t=uTexel*r; return (textureLod(uX,vUv+t*vec2(1.,.4),l).rgb+textureLod(uX,vUv+t*vec2(-.4,1.),l).rgb+textureLod(uX,vUv+t*vec2(-1.,-.4),l).rgb+textureLod(uX,vUv+t*vec2(.4,-1.),l).rgb)*.25; }

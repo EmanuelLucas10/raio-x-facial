@@ -7,6 +7,7 @@ Dê dois cliques em `Iniciar Raio-X.bat` e permita a webcam. É preciso ter o No
 - **Escolher partes** (tecla `P`): liga e desliga cada osso, músculo e demais estruturas.
 - **Ocultar interface** (tecla `H`): deixa só a imagem; `H` de novo traz de volta.
 - **Camadas** (setas `←` e `→`): o controle deslizante retira aos poucos a pele, os músculos e os ossos, até o cérebro.
+- **Lente** (tecla `L`): a anatomia só aparece dentro de um círculo. Arraste para mover; rodinha do mouse ou dois dedos mudam o tamanho.
 - **Quiz** (tecla `Q`): uma parte acende em você e você escolhe o nome. Responda com o mouse ou com `1` a `4`; `Enter` avança e `Esc` sai.
 - **Gravar vídeo** (tecla `G`): salva em Downloads a imagem com ossos e nomes, sem os botões. Marque "Com som" para usar o microfone.
 - **Clique em um nome** (ou no `i` do painel de partes) para abrir a ficha. `Esc` fecha.

@@ -17,14 +17,14 @@ const MODES = {
 };
 const LAYERS = { bone: ['bone', 'handBone'], tooth: ['tooth'], muscle: ['muscle', 'handMuscle'], brain: ['brain'], eye: ['eye'], skin: ['skin'] };
 const EXTRA = { muscle: 1, brain: 1, skin: .9, eye: 1, bone: 1, tooth: 1, handBone: 1, handMuscle: 1 };
-const S = { mode: 'raiox', layers: {}, labels: 1, power: 1, mirror: true, region: 'ambos', peel: null, off: { head: new Set(), hand: new Set() } };
+const S = { mode: 'raiox', layers: {}, labels: 1, power: 1, mirror: true, region: 'ambos', peel: null, lens: false, lensR: .27, off: { head: new Set(), hand: new Set() } };
 const quiz = new Quiz($('#quiz'), () => quizChange()), NONE = new Set();
 const REGION = () => (quiz.on ? quiz.cfg.region : S.region), HEAD = () => REGION() !== 'maos', HANDS = () => REGION() !== 'cabeca';
 try { // lembra as escolhas da última vez
   const o = JSON.parse(localStorage.getItem('raiox') || '{}'); if (MODES[o.mode]) S.mode = o.mode; if (['ambos', 'cabeca', 'maos'].includes(o.region)) S.region = o.region;
-  if (o.layers && typeof o.layers === 'object') S.layers = o.layers; if ([0, 1, 2].includes(o.labels)) S.labels = o.labels; if (typeof o.peel === 'number' && o.peel >= 0 && o.peel <= 3) S.peel = o.peel; if (typeof o.mirror === 'boolean') S.mirror = o.mirror; S.off = { head: new Set(o.head), hand: new Set(o.hand) };
+  if (o.layers && typeof o.layers === 'object') S.layers = o.layers; if ([0, 1, 2].includes(o.labels)) S.labels = o.labels; if (typeof o.peel === 'number' && o.peel >= 0 && o.peel <= 3) S.peel = o.peel; S.lens = o.lens === true; if (o.lensR >= .1 && o.lensR <= .6) S.lensR = o.lensR; if (typeof o.mirror === 'boolean') S.mirror = o.mirror; S.off = { head: new Set(o.head), hand: new Set(o.hand) };
 } catch { /* sem preferências salvas */ }
-const save = () => { try { localStorage.setItem('raiox', JSON.stringify({ mode: S.mode, region: S.region, peel: S.peel, layers: S.layers, labels: S.labels, mirror: S.mirror, head: [...S.off.head], hand: [...S.off.hand] })); } catch { /* navegação privada */ } };
+const save = () => { try { localStorage.setItem('raiox', JSON.stringify({ mode: S.mode, region: S.region, peel: S.peel, lens: S.lens, lensR: S.lensR, layers: S.layers, labels: S.labels, mirror: S.mirror, head: [...S.off.head], hand: [...S.off.hand] })); } catch { /* navegação privada */ } };
 let view, labels, face, hands, video, stream, f = 1, W0 = 0, H0 = 0, hover = null, frozen = false, hidden = { head: [], hand: [] };
 
 function layersFor() {
@@ -49,6 +49,7 @@ function syncUI() {
   document.querySelectorAll('#parts input[data-name]').forEach(i => { i.checked = layerOn(i.dataset.cat) && !S.off[i.dataset.where].has(i.dataset.name); });
   press('[data-layer]', b => { const l = [...document.querySelectorAll(`#parts input[data-cat=${b.dataset.layer}]`)]; return layerOn(b.dataset.layer) && (!l.length || l.some(i => i.checked)); });
   document.querySelectorAll('#parts input[data-group]').forEach(i => { const l = [...i.closest('details').querySelectorAll('input[data-name]')], n = l.filter(x => x.checked).length; i.checked = n > 0; i.indeterminate = n > 0 && n < l.length; i.closest('summary').querySelector('span').textContent = n + ' de ' + l.length; });
+  $('#lensBtn').setAttribute('aria-pressed', S.lens); $('#lensSize').hidden = !S.lens; $('#lensR').value = S.lensR * 100;
   document.querySelectorAll('#parts section').forEach(e => { e.hidden = e.dataset.where === 'head' ? !HEAD() : !HANDS(); });
   save();
 }
@@ -171,15 +172,23 @@ function layout() {
   const key = [w, h, W0, H0, devicePixelRatio].join(); if (key !== layout.k) { layout.k = key; st.width = cw + 'px'; st.height = ch + 'px'; st.left = (w - cw) / 2 + 'px'; st.top = (h - ch) / 2 + 'px'; const pr = Math.min(devicePixelRatio, 1600 / cw); layout.r = { x: (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch }; view.resize(Math.round(cw * pr), Math.round(ch * pr), W0, H0); }
   return { w, h, s };
 }
+// Lente: centro em fração da tela (sobrevive a girar o celular), raio em fração do menor lado
+const lens = { x: .5, y: .42, nx: .5, ny: .42, nr: 0 };
+const lensPx = () => ({ x: lens.nx * innerWidth, y: lens.ny * innerHeight, r: lens.nr * Math.min(innerWidth, innerHeight) });
+function lensStep(dt) {
+  if (!S.lens || quiz.on) { lens.nr = 0; return null; } const k = 1 - Math.exp(-dt * 28);
+  lens.nx += (lens.x - lens.nx) * k; lens.ny += (lens.y - lens.ny) * k; lens.nr += (S.lensR - lens.nr) * k; return lensPx();
+}
 function render(dt) {
-  const { w, h, s } = layout(), qv = quiz.view(), pv = qv || S.peel === null ? null : peel(peelNow += Math.abs(S.peel - peelNow) < .002 ? S.peel - peelNow : Math.max(-2 * dt, Math.min(2 * dt, (S.peel - peelNow) * (1 - Math.exp(-dt * 12)))), layerOn, S.power), L = qv?.L ?? pv?.L ?? layersFor(), off = qv ? { head: NONE, hand: NONE, only: quiz.item.n, where: quiz.item.where } : pv ? { ...S.off, seen: pv.seen } : S.off, m = S.mirror ? -1 : 1, to = (x, y) => [w / 2 + x * s * m, h / 2 - y * s];
+  const { w, h, s } = layout(), qv = quiz.view(), pv = qv || S.peel === null ? null : peel(peelNow += Math.abs(S.peel - peelNow) < .002 ? S.peel - peelNow : Math.max(-2 * dt, Math.min(2 * dt, (S.peel - peelNow) * (1 - Math.exp(-dt * 12)))), layerOn, S.power), L = qv?.L ?? pv?.L ?? layersFor(), off = qv ? { head: NONE, hand: NONE, only: quiz.item.n, where: quiz.item.where } : pv ? { ...S.off, seen: pv.seen } : { ...S.off }, ln = lensStep(dt), m = S.mirror ? -1 : 1, to = (x, y) => [w / 2 + x * s * m, h / 2 - y * s];
   faceA += ((faceSeen ? 1 : 0) - faceA) * (1 - Math.exp(-dt * 12)); hands.forEach(q => { q.alpha += ((q.active ? 1 : 0) - q.alpha) * (1 - Math.exp(-dt * 14)); });
   const hot = hover && labels.hits.find(q => q.k === hover); view.hi.fill(0); view.hiH.fill(0); hot?.ids.forEach(i => { if (i >= 0) view.hi[i] = 1; }); if (hot?.hid !== undefined) view.hiH[hot.hid] = 1;
   if (sel) { if (sel.hid !== undefined) view.hiH[sel.hid] = 1; else if (sel.where === 'head') hidden.head.forEach((x, i) => { if (x === sel.n) view.hi[i] = 1; }); else hidden.hand.forEach((x, i) => { if (x === sel.n || (sel.n === 'Ossos do carpo' && i < 8)) view.hiH[i] = 1; }); }
   if (qv) { const v = quiz.reveal ? 1 : .8 + .2 * Math.sin(performance.now() / 260), l = quiz.item.where === 'head' ? 'head' : 'hand', a = l === 'head' ? view.hi : view.hiH; hidden[l].forEach((x, i) => { if (x === quiz.item.n) a[i] = v; }); }
   hidden.head.forEach((x, i) => { if (off.head.has(x)) view.hi[i] = -1; }); hidden.hand.forEach((x, i) => { if (off.hand.has(x)) view.hiH[i] = -1; });
   view.vid.uDim.value = qv?.dim ?? pv?.dim ?? S.dim ?? (MODES[S.mode].bone[0] === 'x' ? .86 : 1);
-  const vis = hands.filter(q => q.O); view.render(face.T ? face : null, faceA, vis, L, qv?.dark ?? pv?.dark ?? MODES[S.mode].dark, f, pv?.ghost, pv ? pv.mask : null);
+  const vis = hands.filter(q => q.O); view.render(face.T ? face : null, faceA, vis, L, qv?.dark ?? pv?.dark ?? MODES[S.mode].dark, f, pv?.ghost, pv ? pv.mask : null, ln && { x: S.mirror ? layout.r.x + layout.r.w - ln.x : ln.x - layout.r.x, y: layout.r.y + layout.r.h - ln.y, r: ln.r, w: layout.r.w, h: layout.r.h });
+  if (ln) { off.ring = ln; off.inside = (x, y) => Math.hypot(x - ln.x, y - ln.y) < ln.r - 3; }
   labels.draw(w, h, Math.min(devicePixelRatio, 2), face.T ? face : null, faceA, vis, qv ? quiz.reveal : S.labels > 0, L, to, f, qv ? ['f', 'h0', 'h1'].map(p => p + quiz.item.n).find(k => labels.st.has(k)) ?? null : focusKey(), qv ? 2 : S.labels, dt, off);
   if (quiz.on) quiz.need(faceSeen, hands.some(q => q.active));
   if (recorder.active) { recorder.frame(view.r.domElement, layout.r, labels.cv, S.mirror); const t = Math.floor((performance.now() - recorder.t0) / 1000), x = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); if ($('#recTime').textContent !== x) $('#recTime').textContent = x; }
@@ -217,6 +226,27 @@ $('#quizBtn').onclick = openQuiz;
 $('#peel').oninput = e => setPeel(e.target.value / 100); document.querySelectorAll('[data-step]').forEach(b => { b.onclick = () => setPeel(+b.dataset.step); });
 /** Toque convertido para a imagem, que encolhe no celular quando há painel aberto. */
 const onStage = e => { const r = $('#labels').getBoundingClientRect(); return [(e.clientX - r.left) * innerWidth / r.width, (e.clientY - r.top) * innerHeight / r.height]; };
+const setLensR = r => { S.lensR = Math.min(.6, Math.max(.1, r)); $('#lensR').value = S.lensR * 100; };
+function toggleLens() { S.lens = !S.lens; if (S.lens) { lens.x = lens.nx = .5; lens.y = lens.ny = .42; lens.nr = 0; if (!localStorage.getItem('raiox-lente')) { tell(TOUCH ? 'Arraste a lente com o dedo. Use dois dedos para mudar o tamanho.' : 'Arraste a lente com o mouse. Use a rodinha para mudar o tamanho.', 6000); try { localStorage.setItem('raiox-lente', '1'); } catch { /* navegação privada */ } } } syncUI(); }
+$('#lensBtn').onclick = toggleLens; $('#lensR').oninput = e => { setLensR(e.target.value / 100); save(); };
+const fingers = new Map(); let grab = null, lensMoved = false; // dedos (ou mouse) sobre a imagem
+const onImage = e => S.lens && !quiz.on && (e.target.closest?.('#stage') || e.target === document.body || e.target === document.documentElement);
+const pinch = () => { const [a, b] = [...fingers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])) }; };
+const take = () => { // guarda a diferença entre o dedo e o centro, para a lente não pular
+  const p = fingers.size > 1 ? pinch() : { x: [...fingers.values()][0][0], y: [...fingers.values()][0][1] }; grab = { dx: lens.x * innerWidth - p.x, dy: lens.y * innerHeight - p.y, sx: p.x, sy: p.y, d: p.d, r: S.lensR };
+};
+addEventListener('pointerdown', e => {
+  if (e.isPrimary) { fingers.clear(); lensMoved = false; } if (!onImage(e) || e.button > 0) return; const [x, y] = onStage(e), l = lensPx();
+  if (!fingers.size && !labels.hit(x, y) && Math.hypot(x - l.x, y - l.y) > l.r + 14) { lens.x = x / innerWidth; lens.y = y / innerHeight; lensMoved = true; }
+  if (fingers.size < 2) { fingers.set(e.pointerId, [x, y]); take(); }
+});
+addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, onStage(e)); const two = fingers.size > 1, p = two ? pinch() : { x: fingers.get(e.pointerId)[0], y: fingers.get(e.pointerId)[1] };
+  if (!lensMoved && !two && Math.hypot(p.x - grab.sx, p.y - grab.sy) < 6) return; lensMoved = true; document.body.classList.add('lensing');
+  if (two) setLensR(grab.r * p.d / grab.d); lens.x = Math.min(1, Math.max(0, (p.x + grab.dx) / innerWidth)); lens.y = Math.min(1, Math.max(0, (p.y + grab.dy) / innerHeight));
+});
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (!fingers.delete(e.pointerId)) return; if (fingers.size) take(); else { document.body.classList.remove('lensing'); save(); } });
+let wheelT; addEventListener('wheel', e => { if (!onImage(e)) return; setLensR(S.lensR * Math.exp(-e.deltaY * .0012)); clearTimeout(wheelT); wheelT = setTimeout(save, 400); }, { passive: true });
 const parts = open => { $('#parts').hidden = !open; $('#partsBtn').setAttribute('aria-expanded', open); };
 $('#partsBtn').onclick = () => parts($('#parts').hidden); $('#partsClose').onclick = () => { parts(false); $('#partsBtn').focus(); };
 $('#partsAll').onclick = () => { S.off.head.clear(); S.off.hand.clear(); for (const k of Object.keys(LAYERS)) S.layers[k] = true; syncUI(); };
@@ -225,7 +255,7 @@ const clean = on => {
   document.body.classList.toggle('clean', on); if (on) parts(false); $('#show').hidden = !on; if (on) tell(TOUCH ? 'Interface oculta. Toque na tela e em "Mostrar interface" para voltar.' : 'Interface oculta. Aperte H para voltar.', 3500); else $('#toast').hidden = true; document.activeElement?.blur();
 };
 addEventListener('click', e => { // clique no nome ou no ponto da peça
-  if (quiz.on || !e.target.isConnected || e.target.closest('#bar,#parts,#card,button')) return; const h = labels?.hit(...onStage(e)); if (!h) return closeCard(); const hand = h.k[0] === 'h';
+  if (lensMoved) { lensMoved = false; return; } if (quiz.on || !e.target.isConnected || e.target.closest('#bar,#parts,#card,button')) return; const h = labels?.hit(...onStage(e)); if (!h) return closeCard(); const hand = h.k[0] === 'h';
   openCard(h.n, hand ? 'hand' : 'head', h.g, h.k, hand && !hidden.hand.includes(h.n) && h.n !== 'Ossos do carpo' ? h.hid : undefined);
 });
 $('#cardClose').onclick = closeCard;
@@ -237,9 +267,9 @@ $('#cam').onchange = e => start(e.target.value).catch(console.error); $('#retry'
 $('#full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 $('#more').onclick = () => { const o = $('#bar').classList.toggle('open'); $('#more').setAttribute('aria-expanded', o); $('#more').textContent = o ? 'Menos' : 'Mais'; };
 if (!document.documentElement.requestFullscreen) $('#full').hidden = true;
-let idle; const awake = e => { hover = quiz.on || e.target.closest?.('#bar,#parts,#card') ? null : labels?.hit(...onStage(e))?.k ?? null; document.body.style.cursor = hover ? 'pointer' : ''; document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => { if ((TOUCH || !document.querySelector('#bar:hover')) && !$('#bar').classList.contains('open') && $('#parts').hidden && !quiz.on) document.body.classList.add('idle'); }, 4000); };
+let idle; const awake = e => { hover = quiz.on || e.target.closest?.('#bar,#parts,#card') ? null : labels?.hit(...onStage(e))?.k ?? null; document.body.style.cursor = hover ? 'pointer' : onImage(e) ? (fingers.size ? 'grabbing' : 'grab') : ''; document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => { if ((TOUCH || !document.querySelector('#bar:hover')) && !$('#bar').classList.contains('open') && $('#parts').hidden && !quiz.on) document.body.classList.add('idle'); }, 4000); };
 addEventListener('pointermove', awake); addEventListener('pointerdown', awake);
-addEventListener('keydown', e => { if (e.ctrlKey || e.altKey || e.metaKey || /^(SELECT|TEXTAREA)$/.test(e.target.tagName)) return; if (quiz.press(e)) return; const kk = e.key.toLowerCase(); if (kk === 'q') return openQuiz(); if (kk === 'h') return clean(!document.body.classList.contains('clean')); if (kk === 'g') { if (!e.repeat) toggleRec(); return; } if (kk === 'p') { if (document.body.classList.contains('clean')) clean(false); return parts($('#parts').hidden); } if (e.key === 'Escape') return sel ? closeCard() : parts(false); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (e.target.id === 'peel' || e.target.type === 'range') return; e.preventDefault(); return setPeel((S.peel ?? $('#peel').value / 100) + (e.key === 'ArrowRight' ? .05 : -.05)); } const k = { 1: 'raiox', 2: 'ossos', 3: 'musculos', 4: 'cerebro' }[e.key]; if (k) document.querySelector(`[data-mode=${k}]`).click(); else if (kk === 'n') $('#names').click(); else if (kk === 'f') $('#full').click(); });
+addEventListener('keydown', e => { if (e.ctrlKey || e.altKey || e.metaKey || /^(SELECT|TEXTAREA)$/.test(e.target.tagName)) return; if (quiz.press(e)) return; const kk = e.key.toLowerCase(); if (kk === 'q') return openQuiz(); if (kk === 'l') return toggleLens(); if (kk === 'h') return clean(!document.body.classList.contains('clean')); if (kk === 'g') { if (!e.repeat) toggleRec(); return; } if (kk === 'p') { if (document.body.classList.contains('clean')) clean(false); return parts($('#parts').hidden); } if (e.key === 'Escape') return sel ? closeCard() : parts(false); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (e.target.id === 'peel' || e.target.type === 'range') return; e.preventDefault(); return setPeel((S.peel ?? $('#peel').value / 100) + (e.key === 'ArrowRight' ? .05 : -.05)); } const k = { 1: 'raiox', 2: 'ossos', 3: 'musculos', 4: 'cerebro' }[e.key]; if (k) document.querySelector(`[data-mode=${k}]`).click(); else if (kk === 'n') $('#names').click(); else if (kk === 'f') $('#full').click(); });
 // tela sempre acesa enquanto o app está aberto
 const stayOn = () => { if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').catch(() => {}); }; document.addEventListener('visibilitychange', stayOn); stayOn();
 /** Na web, guarda o app no aparelho para instalar e usar sem internet. */
@@ -248,6 +278,6 @@ async function offline() {
   await navigator.serviceWorker.register('./sw.js'); const r = await navigator.serviceWorker.ready;
   r.active.postMessage({ keep: ['./', './manifest.webmanifest', ...performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes('/assets/'))] });
 }
-syncUI(); if (import.meta.env.DEV) window.app = { S, setPeel, get peelNow() { return peelNow; }, quiz, recorder, FICHAS, hidden: () => hidden, W, get lat() { return [latency, interval]; }, buf, get f() { return f; }, STAT, syncUI, render, onFace, get face() { return face; }, get hands() { return hands; }, get view() { return view; }, get labels() { return labels; }, get fps() { return fps; }, queue };
+syncUI(); if (import.meta.env.DEV) window.app = { S, lens, lensPx, layout, setPeel, get peelNow() { return peelNow; }, quiz, recorder, FICHAS, hidden: () => hidden, W, get lat() { return [latency, interval]; }, buf, get f() { return f; }, STAT, syncUI, render, onFace, get face() { return face; }, get hands() { return hands; }, get view() { return view; }, get labels() { return labels; }, get fps() { return fps; }, queue };
 load().then(() => start())
   .then(() => { requestAnimationFrame(tick); view.warm().catch(console.warn); offline().catch(console.warn); }).catch(e => { console.error(e); if ($('#retry').hidden) msg('Algo falhou ao iniciar: ' + e.message, true); });
