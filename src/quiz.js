@@ -1,0 +1,90 @@
+// Modo quiz: acende uma parte na própria pessoa e pergunta o nome.
+import { FICHAS } from './fichas.js';
+const SOLID = { bone: ['s', 1], tooth: ['s', 1], eye: ['s', 1], handBone: ['s', 1] };
+/** Visões usadas nas perguntas: `x` = translúcida, para o que fica escondido. */
+const VIEWS = {
+  osso: { L: SOLID, dark: .82, dim: 1 },
+  ossoX: { L: { bone: ['x', .5], tooth: ['x', .4], handBone: ['x', 1] }, dark: .6, dim: .86 },
+  musculo: { L: { ...SOLID, muscle: ['s', 1], handMuscle: ['s', 1] }, dark: .82, dim: 1 },
+  musculoX: { L: { bone: ['x', .4], tooth: ['x', .3], muscle: ['x', .5], handBone: ['x', .9], handMuscle: ['x', 1.2] }, dark: .6, dim: .86 },
+  cerebro: { L: { bone: ['x', .4], brain: ['s', 1], eye: ['s', 1], skin: ['x', .6] }, dark: .6, dim: .86 },
+  cerebroX: { L: { bone: ['x', .35], brain: ['x', .5], skin: ['x', .5] }, dark: .6, dim: .86 },
+};
+const VIEW = { bone: 'osso', tooth: 'osso', muscle: 'musculo', brain: 'cerebro', handBone: 'osso', handMuscle: 'musculoX' };
+const DEEP = new Set(['Osso occipital', 'Osso esfenoide', 'Osso etmoide', 'Osso palatino', 'Osso lacrimal', 'Vômer', 'Concha nasal inferior', 'Pterigóideo', 'Levantador do ângulo da boca', 'Mesencéfalo', 'Bulbo (tronco encefálico)', 'Ponte (tronco encefálico)', 'Giro do cíngulo', 'Nervo óptico', 'Cerebelo', 'Lobo occipital', 'Lobo parietal', 'Abaixador do septo nasal', 'Corrugador do supercílio', 'Bucinador', 'Molar superior', 'Molar inferior', 'Pré-molar superior', 'Pré-molar inferior']);
+const EASY = new Set(['Osso frontal', 'Osso parietal', 'Osso temporal', 'Mandíbula', 'Maxila', 'Zigomático (maçã do rosto)', 'Osso nasal', 'Cartilagem nasal', 'Incisivo superior', 'Incisivo inferior', 'Canino superior', 'Canino inferior', 'Molar superior', 'Molar inferior', 'Músculo frontal', 'Temporal (músculo)', 'Masseter', 'Orbicular do olho', 'Orbicular da boca', 'Zigomático maior', 'Bucinador', 'Mentual', 'Lobo frontal', 'Lobo parietal', 'Lobo temporal', 'Lobo occipital', 'Cerebelo', 'Metacarpo', 'Falange proximal', 'Falange média', 'Falange distal']);
+const SKIP = new Set(['Ínsula']); // a divisão do modelo não corresponde bem à anatomia real
+const GROUP = { bone: ['bone', 'handBone'], tooth: ['tooth'], muscle: ['muscle', 'handMuscle'], brain: ['brain'] };
+const KIND = { bone: 'este osso', tooth: 'este dente', muscle: 'este músculo', brain: 'esta parte do cérebro', handBone: 'este osso', handMuscle: 'este músculo' };
+const TITLES = { region: [['cabeca', 'Cabeça'], ['maos', 'Mãos'], ['ambos', 'Os dois']], cat: [['tudo', 'Tudo'], ['bone', 'Ossos'], ['tooth', 'Dentes'], ['muscle', 'Músculos'], ['brain', 'Cérebro']], level: [['facil', 'Fácil'], ['dificil', 'Difícil']] };
+const ROUND = 10;
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
+
+export class Quiz {
+  constructor(root, onChange) {
+    this.root = root; this.change = onChange; this.phase = null; this.item = null; this.items = []; this.cfg = { region: 'ambos', cat: 'tudo', level: 'facil' }; this.best = {};
+    try { const o = JSON.parse(localStorage.getItem('raiox-quiz') || '{}'); for (const k in TITLES) if (TITLES[k].some(t => t[0] === o.cfg?.[k])) this.cfg[k] = o.cfg[k]; if (o.best && typeof o.best === 'object') this.best = o.best; } catch { /* sem dados salvos */ }
+  }
+  setParts(man) {
+    const seen = new Set(); this.items = [];
+    for (const [where, l] of [['head', man.parts], ['hand', man.hand.parts]]) for (const p of l) { const k = where + p.name; if (seen.has(k) || !VIEW[p.g] || SKIP.has(p.name)) continue; seen.add(k); this.items.push({ n: p.name, g: p.g, where }); }
+  }
+  get on() { return !!this.phase; }
+  /** O que desenhar agora; null = visão normal do app. */
+  view() { return this.item && VIEWS[DEEP.has(this.item.n) ? VIEW[this.item.g].replace(/X?$/, 'X') : VIEW[this.item.g]]; }
+  get reveal() { return this.phase === 'answer' || this.phase === 'end'; }
+  pool(c = this.cfg) { return this.items.filter(q => (c.region === 'ambos' || (c.region === 'maos') === (q.where === 'hand')) && (c.cat === 'tudo' || GROUP[c.cat].includes(q.g)) && (c.level === 'dificil' || EASY.has(q.n))); }
+  key() { return Object.values(this.cfg).join('-'); }
+  save() { try { localStorage.setItem('raiox-quiz', JSON.stringify({ cfg: this.cfg, best: this.best })); } catch { /* navegação privada */ } }
+  open(region) { if (region) this.cfg.region = region; this.phase = 'setup'; this.item = null; this.draw(); }
+  close() { this.phase = this.item = null; this.root.hidden = true; this.change(); }
+  start() {
+    const p = shuffle(this.pool()); if (!p.length) return;
+    // as perguntas da mão ficam juntas no fim, para não levantar e abaixar o braço toda hora
+    this.list = p.slice(0, ROUND).sort((a, b) => (a.where === 'hand') - (b.where === 'hand')); this.i = 0; this.score = 0; this.streak = 0; this.top = 0; this.wrong = []; this.ask();
+  }
+  ask() {
+    const q = this.item = this.list[this.i]; this.phase = 'ask'; this.picked = null;
+    const same = this.items.filter(x => x.where === q.where && x.g === q.g && x.n !== q.n), easy = same.filter(x => EASY.has(x.n));
+    this.options = shuffle([q, ...shuffle(this.cfg.level === 'facil' && easy.length >= 5 ? easy : same).slice(0, 3)]).map(x => x.n); this.draw();
+  }
+  answer(n) {
+    if (this.phase !== 'ask' || !this.options.includes(n)) return; this.phase = 'answer'; this.picked = n;
+    if (n === this.item.n) { this.score++; this.streak++; this.top = Math.max(this.top, this.streak); } else { this.streak = 0; this.wrong.push(this.item); } this.draw();
+  }
+  next() { if (this.phase !== 'answer') return; if (++this.i < this.list.length) this.ask(); else this.end(); }
+  end() {
+    this.phase = 'end'; this.item = null; const k = this.key(), pct = Math.round(this.score / this.list.length * 100), old = this.best[k]; this.record = old !== undefined && pct > old; this.best[k] = Math.max(old ?? 0, pct); this.save(); this.draw();
+  }
+  /** Teclado; devolve true se a tecla foi usada pelo quiz. */
+  press(e) {
+    if (!this.on) return false; if (e.key === 'Escape') { this.close(); return true; }
+    if (this.phase === 'ask' && /^[1-4]$/.test(e.key)) { const n = this.options[e.key - 1]; if (n && !e.repeat) this.answer(n); return true; }
+    if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && !e.repeat) { if (this.phase === 'answer') this.next(); else if (this.phase !== 'ask') this.start(); return true; }
+    return !['g', 'f'].includes(e.key.toLowerCase());
+  }
+  /** Avisa quando a parte perguntada não está na imagem. */
+  need(face, hand) { const t = !this.item ? '' : this.item.where === 'hand' ? (hand ? '' : 'Levante a mão para ver a parte acesa.') : face ? '' : 'Fique de frente para a câmera para ver a parte acesa.', d = this.root.querySelector('.need'); if (d && d.textContent !== t) d.textContent = t; }
+  draw() {
+    const top = t => el('header', {}, el('strong', { textContent: t }), el('button', { textContent: '✕', ariaLabel: 'Sair do quiz', title: 'Esc', onclick: () => this.close() })), out = []; let focus = null;
+    const go = t => (focus = el('button', { className: 'go', textContent: t }));
+    if (this.phase === 'setup') {
+      out.push(top('Quiz de anatomia'), el('p', { textContent: 'Uma parte acende em amarelo no seu corpo. Escolha o nome certo.' }));
+      for (const [k, t] of [['region', 'Região'], ['cat', 'Assunto'], ['level', 'Nível']]) out.push(el('h3', { textContent: t }), el('div', { className: 'opts', role: 'group', ariaLabel: t }, ...TITLES[k].map(([v, n]) => {
+        const b = el('button', { textContent: n, ariaPressed: String(this.cfg[k] === v), disabled: k === 'cat' && !this.pool({ ...this.cfg, cat: v }).length });
+        b.onclick = () => { this.cfg[k] = v; if (!this.pool().length) this.cfg.cat = 'tudo'; this.save(); this.draw(); this.root.querySelector(`[data-v=${v}]`)?.focus(); }; b.dataset.v = v; return b; })));
+      const n = Math.min(ROUND, this.pool().length), b = this.best[this.key()]; out.push(el('small', { textContent: `${n} perguntas` + (b === undefined ? '.' : `. Seu recorde: ${b}%.`) })); go('Começar').onclick = () => this.start(); out.push(focus);
+    } else if (this.phase === 'ask' || this.phase === 'answer') {
+      const done = this.phase === 'answer', ok = this.picked === this.item.n, f = FICHAS[this.item.n];
+      out.push(top(`Pergunta ${this.i + 1} de ${this.list.length}`), el('div', { className: 'score' }, el('span', { textContent: `Acertos: ${this.score}` }), el('span', { textContent: this.streak > 1 ? `${this.streak} seguidos` : '' })), el('h2', { textContent: `Qual é ${KIND[this.item.g]}?` }), el('div', { className: 'need', role: 'status' }));
+      out.push(el('div', { className: 'answers' }, ...this.options.map((n, i) => { const b = el('button', { disabled: done, className: !done ? '' : n === this.item.n ? 'ok' : n === this.picked ? 'bad' : 'rest' }, el('kbd', { textContent: done && n === this.item.n ? '✓' : done && n === this.picked ? '✕' : i + 1 }), n); b.onclick = () => this.answer(n); return b; })));
+      if (done) { out.push(el('div', { className: 'why', role: 'status' }, el('b', { textContent: ok ? 'Certo!' : `Era: ${this.item.n}.` }), el('p', { textContent: f[0] }), el('p', { textContent: f[2] }))); go(this.i + 1 < this.list.length ? 'Próxima' : 'Ver resultado').onclick = () => this.next(); out.push(focus); }
+    } else if (this.phase === 'end') {
+      const n = this.list.length, p = this.score / n; out.push(top('Resultado'), el('div', { className: 'big', textContent: `${this.score} de ${n}` }), el('p', { textContent: (p === 1 ? 'Perfeito, você acertou tudo.' : p >= .7 ? 'Muito bom!' : p >= .4 ? 'Bom começo. Revise as que errou e tente de novo.' : 'Vale revisar as partes abaixo e tentar de novo.') + (this.record ? ' Novo recorde!' : '') + (this.top > 1 ? ` Maior sequência: ${this.top}.` : '') }));
+      if (this.wrong.length) { const info = el('div', { className: 'why', hidden: true }); out.push(el('h3', { textContent: 'Para revisar (clique para ver em você)' }), el('div', { className: 'answers' }, ...this.wrong.map(q => { const b = el('button', { textContent: q.n, ariaPressed: 'false' }); b.onclick = () => { this.item = q; this.root.querySelectorAll('.answers button').forEach(x => { x.ariaPressed = String(x === b); }); info.hidden = false; info.replaceChildren(el('p', { textContent: FICHAS[q.n][0] }), el('p', { textContent: FICHAS[q.n][1] })); this.change(); }; return b; })), el('div', { className: 'need', role: 'status' }), info); }
+      go('Jogar de novo').onclick = () => this.start(); out.push(el('div', { className: 'two' }, el('button', { textContent: 'Mudar opções', onclick: () => this.open() }), focus));
+    }
+    this.root.replaceChildren(...out); this.root.hidden = false; this.root.scrollTop = 0; focus?.focus({ preventScroll: true }); this.change();
+  }
+}
