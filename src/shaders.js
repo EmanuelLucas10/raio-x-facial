@@ -1,6 +1,9 @@
 import { CTRL } from './face.js';
 const N = CTRL.length;
 
+// destaque (>0) ou ocultação (-1) por peça, 4 por vetor: celulares só garantem 256 vetores por desenho
+const HI = `uniform vec4 uHi[40];
+float hiAt(int i){ return dot(uHi[i>>2],vec4(equal(ivec4(i&3),ivec4(0,1,2,3)))); }`;
 const PROJ = `
 uniform vec3 uView; // meia largura, meia altura, focal (px)
 vec4 proj(vec3 q){ float w=max((uView.z-q.z)/uView.z,.05); return vec4(q.x/uView.x,q.y/uView.y,-q.z/4000.*w,w); }`;
@@ -13,9 +16,9 @@ in vec4 aP; in vec4 aN; in vec4 aM; in vec4 aF; in vec4 aI0; in vec4 aI1; in vec
 out vec3 vN; out vec3 vO; out float vAO; out vec4 vF; flat out int vPart; out float vFade;
 ${PROJ}${WARP}
 void add(vec4 i,vec4 k,inout vec3 s,inout vec3 e){ ivec4 j=ivec4(i+.5); s+=uS[j.x]*k.x+uS[j.y]*k.y+uS[j.z]*k.z+uS[j.w]*k.w; e+=uE[j.x]*k.x+uE[j.y]*k.y+uE[j.z]*k.z+uE[j.w]*k.w; }
-uniform float uHi[160];
+${HI}
 void main(){
-  vPart=int(aM.x*255.+.5); if(uHi[vPart]<-.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  vPart=int(aM.x*255.+.5); if(hiAt(vPart)<-.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
   vec3 p=aP.xyz*20.; vec3 s=vec3(0.),e=vec3(0.); add(aI0,aK0,s,e); add(aI1,aK1,s,e); add(aI2,aK2,s,e);
   vec3 q=p*uScale, j=(uJaw*vec4(q,1.)).xyz;
   q=mix(q,j,aP.w)+s+e*aN.w;
@@ -26,10 +29,10 @@ void main(){
 export const handVert = `
 in vec4 aP; in vec4 aN; in vec4 aM; in vec4 aF; in vec4 aX; in vec4 aW;
 out vec3 vN; out vec3 vO; out float vAO; out vec4 vF; flat out int vPart; out float vFade;
-uniform mat4 uB[27]; uniform float uHi[160];
+uniform mat4 uB[27]; ${HI}
 ${PROJ}
 void main(){
-  vPart=int(aM.x*255.+.5); if(uHi[vPart]<-.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  vPart=int(aM.x*255.+.5); if(hiAt(vPart)<-.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
   vec3 p=aP.xyz*200.; mat4 m=uB[int(aX.x+.5)]*aW.x;
   if(aW.y>0.) m+=uB[int(aX.y+.5)]*aW.y+uB[int(aX.z+.5)]*aW.z+uB[int(aX.w+.5)]*aW.w;
   vN=normalize(mat3(m)*aN.xyz); vO=p*.1; vAO=aM.y; vF=vec4(aF.xyz*20.,aF.w); vPart=int(aM.x*255.+.5); vFade=1.;
@@ -60,7 +63,7 @@ float edge(){ float f=vO.y*uDir+(ns(vO*1.3)-.5)*1.1+(ns(vO*4.5)-.5)*.4; if(f<uCu
 // kind: 0 osso, 1 dente, 2 músculo, 3 cérebro, 4 pele
 export const xrayFrag = `
 in vec3 vN; in vec3 vO; in float vAO; in vec4 vF; flat in int vPart; in float vFade;
-uniform int uKind; uniform float uGain; uniform float uHi[160]; uniform float uT; out vec4 o;
+uniform int uKind; uniform float uGain; ${HI} uniform float uT; out vec4 o;
 ${NOISE}${CUT}
 void main(){
 #ifdef CUT
@@ -72,13 +75,13 @@ void main(){
   else if(uKind==2){ float s=ns(vF.xyz*9.); r=.028+.05*f+.42*pow(f,3.5); c=mix(vec3(1.,.2,.2),vec3(1.,.42,.4),s); a=r*(.55+.8*s); }
   else if(uKind==3){ float s=ns(vO*1.8)*.6+ns(vO*5.)*.4; r=.045+.09*f+.2*pow(f,3.); c=mix(vec3(1.,.36,.42),vec3(1.,.66,.52),s); a=r*(.35+1.1*s)*(1.15-.6*vAO); }
   else { r=.012+.95*pow(f,4.5); c=mix(vec3(.12,.34,1.),vec3(.3,.62,1.),pow(f,8.)); a=r*vFade; }
-  float hi=uHi[vPart]; c=mix(c,vec3(1.,.8,.25),hi*.85); a*=1.+max(hi,0.)*5.;
+  float hi=hiAt(vPart); c=mix(c,vec3(1.,.8,.25),hi*.85); a*=1.+max(hi,0.)*5.;
   o=vec4(c*a*uGain,0.);
 }`;
 
 export const solidFrag = `
 in vec3 vN; in vec3 vO; in float vAO; in vec4 vF; flat in int vPart; in float vFade;
-uniform int uKind; uniform float uGain; uniform float uHi[160]; uniform float uT; out vec4 o;
+uniform int uKind; uniform float uGain; ${HI} uniform float uT; out vec4 o;
 ${NOISE}${CUT}
 vec3 L(vec3 c){return c*c;}
 void main(){
@@ -105,7 +108,7 @@ void main(){
   float s1=pow(max(dot(n,normalize(l1+vec3(0.,0.,1.))),0.),gl), s2=pow(max(dot(n,normalize(l2+vec3(0.,0.,1.))),0.),gl);
   float fr=pow(1.-max(n.z,0.),4.);
   vec3 col=L(c)*lit*ao+(s1+s2*.4)*sp*ao*vec3(1.,.97,.93)+fr*.10*ao*vec3(.6,.75,1.);
-  col=mix(col,vec3(1.,.74,.1)*(.45+.75*max(col.r,max(col.g,col.b))),uHi[vPart]*.85);
+  col=mix(col,vec3(1.,.74,.1)*(.45+.75*max(col.r,max(col.g,col.b))),hiAt(vPart)*.85);
 #ifdef CUT
   col=mix(col,vec3(1.,.86,.62),smoothstep(.16,0.,rim)*.55);
 #endif

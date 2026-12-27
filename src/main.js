@@ -86,7 +86,7 @@ function buildParts(man) {
 async function load() {
   msg('Carregando a anatomia 3D…');
   const [man, bin] = await Promise.all([fetch('models/anatomia.json').then(r => r.json()), fetch('models/anatomia.bin').then(r => r.arrayBuffer())]);
-  view = new View($('#gl'), man, bin); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
+  view = new View($('#gl'), man, bin); view.onError = t => tell('A placa de vídeo deste aparelho recusou parte do desenho. Detalhe: ' + (t || 'sem descrição'), 20000); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
   hidden = { head: man.parts.map(p => p.name), hand: man.hand.parts.map(p => p.name) };
   msg('Carregando o rastreamento facial…');
   const boot = (kind, order) => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => no(new Error(e.message || 'falha no rastreador')); w.onmessage = ({ data }) => (data.ready ? (console.info(kind, data.ready), ok(w)) : no(new Error(data.error))); w.postMessage({ init: kind, order, base: new URL('.', document.baseURI).href }); });

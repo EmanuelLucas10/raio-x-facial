@@ -6,6 +6,7 @@ const KIND = { bone: 0, tooth: 1, muscle: 2, brain: 3, skin: 4, handBone: 0, han
 export class View {
   constructor(canvas, man, bin) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.onError = null; this.r.debug.onShaderError = (gl, prog, vs, fs) => { const t = [gl.getProgramInfoLog(prog), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].filter(Boolean).join(' ').trim().slice(0, 160); console.error('desenho recusado', t); this.onError?.(t); };
     this.r.autoClear = false; this.r.setClearColor(0, 0); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.cam = new THREE.Camera();
     this.man = man; const U = v => ({ value: v }), n = CTRL.length;
     this.u = { uView: U(new THREE.Vector3(1, 1, 1)), uC: U(new Float32Array(n * 4)), uS: U(new Float32Array(n * 3)), uE: U(new Float32Array(n * 3)), uScale: U(new THREE.Vector3(1, 1, 1)), uJaw: U(new THREE.Matrix4()), uModel: U(new THREE.Matrix4()), uT: U(0), uBias: U(0) };

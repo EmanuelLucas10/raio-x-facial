@@ -9,6 +9,6 @@ self.addEventListener('fetch', e => {
   const big = BIG.some(b => u === scope + b);
   e.respondWith((async () => {
     const c = await caches.open(CACHE), old = await c.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }); if (big && old) return old;
-    try { const r = await fetch(e.request); if (r.status === 200) e.waitUntil(c.put(e.request, r.clone())); return r; } catch (err) { if (old) return old; throw err; }
+    try { const r = await (e.request.mode === 'navigate' ? fetch(u, { cache: 'no-cache' }) : fetch(e.request)); if (r.status === 200) e.waitUntil(c.put(e.request, r.clone())); return r; } catch (err) { if (old) return old; throw err; }
   })());
 });
