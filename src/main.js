@@ -91,8 +91,14 @@ async function load() {
   detail(man); view = new View($('#gl'), man, bin); view.setLight(S.light); view.onError = t => tell('A placa de vídeo deste aparelho recusou parte do desenho. Detalhe: ' + (t || 'sem descrição'), 20000); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
   hidden = { head: man.parts.map(p => p.name), hand: man.hand.parts.map(p => p.name) };
   msg('Carregando o rastreamento facial…');
-  const boot = (kind, order) => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => no(new Error(e.message || 'falha no rastreador')); w.onmessage = ({ data }) => (data.ready ? (console.info(kind, data.ready), ok(w)) : no(new Error(data.error))); w.postMessage({ init: kind, order, base: new URL('.', document.baseURI).href }); });
-  [W.face, W.hand] = await Promise.all([boot('face', import.meta.env.DEV && location.search.includes('cpu') ? ['CPU', 'GPU'] : ['GPU', 'CPU']), boot('hand', ['GPU', 'CPU'])]);
+  await trackers();
+}
+/** Liga os rastreadores. No Modo leve eles usam o processador, e a placa de vídeo fica só para o desenho. */
+let boots = 0;
+async function trackers() {
+  const mine = ++boots, boot = (kind, order) => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => no(new Error(e.message || 'falha no rastreador')); w.onmessage = ({ data }) => (data.ready ? (console.info(kind, data.ready), ok(w)) : no(new Error(data.error))); w.postMessage({ init: kind, order, base: new URL('.', document.baseURI).href }); });
+  const order = S.light || (import.meta.env.DEV && location.search.includes('cpu')) ? ['CPU', 'GPU'] : ['GPU', 'CPU'], [a, b] = await Promise.all([boot('face', order), boot('hand', order)]);
+  if (mine !== boots) { a.terminate(); b.terminate(); return; } W.face?.terminate(); W.hand?.terminate(); W.face = a; W.hand = b; W.fb = W.hbz = false; W.on = order[0];
   W.face.onmessage = onFace; W.hand.onmessage = onHand; W.face.onerror = W.hand.onerror = console.error;
 }
 async function cameras() {
@@ -123,6 +129,8 @@ const fill = (lm, out) => { let cz = 0; if (lm.length > 30) for (const i of [10,
 const W = { face: null, hand: null, fb: false, hbz: false }, STAT = { face: 0, hand: 0, render: 0, delay: 60 };
 let n = 0, faceA = 0, fps = 30, faceSeen = false, shown = null, prevT = 0, handT = 0, faceT = 0, sentT = 0, handSeen = 0, latency = 45, interval = 45, watched = null, fresh = false, busy = false;
 const LAG = 26; // ms: atraso medido da suavização interna do MediaPipe, descontado no carimbo de tempo
+let lvl = 0, pace = 16, paceT = 0; // Modo leve: nível de economia (0 a 3), subido sozinho se a tela não acompanhar
+const rest = () => (S.light ? 50 + 15 * lvl : 0); // ms mínimos entre duas leituras do rosto
 const side = () => (S.light ? 480 : 800); // largura da imagem entregue aos rastreadores
 const queue = []; // quadros da câmera à espera do instante de aparecer
 
@@ -130,10 +138,11 @@ const queue = []; // quadros da câmera à espera do instante de aparecer
 async function capture() {
   if (watched !== video) { watched = video; fresh = true; const v = video, next = () => { if (v !== video) return; fresh = true; v.requestVideoFrameCallback(next); }; v.requestVideoFrameCallback(next); }
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw || busy || frozen || video.readyState < 2 || !fresh) return;
-  busy = true; fresh = false; const t = performance.now(), wf = HEAD() && !W.fb, wh = HANDS() && !W.hbz && t - handT > (hands.some(h => h.active) ? (HEAD() ? (S.light ? 130 : 85) : 0) : S.light ? 700 : 350); if (wf) { W.fb = true; sentT = t; } if (wh) { W.hbz = true; handT = t; }
+  busy = true; fresh = false; const t = performance.now(), wf = HEAD() && !W.fb && t - sentT >= rest(), wh = HANDS() && !W.hbz && t - handT > (hands.some(h => h.active) ? (HEAD() ? (S.light ? 130 + 70 * lvl : 85) : 0) : S.light ? 900 : 350); if (wf) { W.fb = true; sentT = t; } if (wh) { W.hbz = true; handT = t; }
   try {
+    const view1 = S.light ? Math.min(1, [600, 540, 480, 420][lvl] / Math.min(vw, vh)) : 1; // no Modo leve o quadro mostrado também é menor
     const small = { resizeWidth: side(), resizeHeight: Math.round(vh * side() / vw), resizeQuality: 'low' };
-    const [bmp, a, b] = await Promise.all([createImageBitmap(video), wf ? createImageBitmap(video, vw > side() ? small : {}) : null, wh ? createImageBitmap(video, S.light && vw > side() ? small : {}) : null]);
+    const [bmp, a, b] = await Promise.all([createImageBitmap(video, view1 < 1 ? { resizeWidth: Math.round(vw * view1), resizeHeight: Math.round(vh * view1), resizeQuality: 'low' } : {}), wf ? createImageBitmap(video, vw > side() ? small : {}) : null, wh ? createImageBitmap(video, S.light && vw > side() ? small : {}) : null]);
     if (vw !== W0 || vh !== H0) { W0 = vw; H0 = vh; f = Math.max(vw, vh) * .9; face.recalibrate(); }
     queue.push({ bmp, t }); while (queue.length > 7) queue.shift().bmp.close(); n++;
     if (a) W.face.postMessage({ id: n, bmp: a, t }, [a]); if (b) W.hand.postMessage({ id: n, bmp: b, t }, [b]);
@@ -147,7 +156,7 @@ function onFace({ data: r }) {
 }
 /** Rastreador livre: já entrega o quadro mais novo da fila, sem esperar a câmera. */
 async function feed() {
-  const q = queue.at(-1); if (!HEAD() || !q || W.fb || q.t <= sentT) return; W.fb = true; sentT = q.t;
+  const q = queue.at(-1); if (!HEAD() || !q || W.fb || q.t <= sentT || performance.now() - sentT < rest()) return; W.fb = true; sentT = q.t;
   try { const b = q.bmp, a = await createImageBitmap(b, b.width > side() ? { resizeWidth: side(), resizeHeight: Math.round(b.height * side() / b.width), resizeQuality: 'low' } : {}); W.face.postMessage({ id: n, bmp: a, t: q.t }, [a]); } catch (e) { W.fb = false; }
 }
 function onHand({ data: r }) {
@@ -166,14 +175,15 @@ function show(now) {
   let q = null; while (queue.length && now - queue[0].t >= STAT.delay - 6) { q?.bmp.close(); q = queue.shift(); } if (!q) return;
   const dt = Math.min(.12, Math.max(.004, (q.t - prevT) / 1000)); prevT = q.t; view.video(q.bmp); shown?.close(); shown = q.bmp;
   const t0 = performance.now(); if (face.active) face.solve(q.t, dt, f); for (const h of hands) if (h.active) h.solve(q.t, f); render(dt); STAT.render = performance.now() - t0;
-  fps += (1 / dt - fps) * .05; if (TOUCH && !S.light && !hinted && now - (since ||= now) > 9000 && fps < 20) { hinted = true; tell('Está travando? Toque em Mais e ligue o Modo leve.', 8000); }
-  if (n % 15 === 0) $('#fps').textContent = Math.round(fps) + ' fps';
+  { const t = performance.now(), d = (t - shownT) / 1000; if (shownT && d < 2) mean += (d - mean) * .06; shownT = t; fps = 1 / mean; } // ritmo real da tela
+  if (TOUCH && !S.light && !hinted && now - (since ||= now) > 9000 && fps < 20) { hinted = true; tell('Está travando? Toque em Mais e ligue o Modo leve.', 8000); }
+  if (n % 15 === 0) $('#fps').textContent = Math.round(fps) + ' fps' + (detailFps ? `\nrosto ${Math.round(STAT.face)} ms · mãos ${Math.round(STAT.hand)} ms · desenho ${Math.round(STAT.render)} ms\ntela ${Math.round(1000 / pace)}/s · câmera ${W0}×${H0} · imagem ${view.r.domElement.width}×${view.r.domElement.height}\n${S.light ? 'leve ' + lvl : 'completo'} · ${W.on === 'CPU' ? 'processador' : 'placa de vídeo'}` : '');
 }
 
 function layout() {
   const w = innerWidth, h = innerHeight, s = Math.max(w / W0, h / H0) > 1.35 * Math.min(w / W0, h / H0) ? Math.min(w / W0, h / H0) : Math.max(w / W0, h / H0), cw = W0 * s, ch = H0 * s, st = $('#gl').style;
-  const key = [w, h, W0, H0, devicePixelRatio, S.light].join(); if (key !== layout.k) { layout.k = key; st.width = cw + 'px'; st.height = ch + 'px'; st.left = (w - cw) / 2 + 'px'; st.top = (h - ch) / 2 + 'px'; const pr = Math.min(devicePixelRatio, 1600 / cw, S.light ? Math.sqrt(8e5 / (cw * ch)) : 9); // leve: perto da nitidez da própria câmera
-    layout.r = { x: (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch }; view.resize(Math.round(cw * pr), Math.round(ch * pr), W0, H0); }
+  const key = [w, h, W0, H0, devicePixelRatio, S.light, lvl].join(); if (key !== layout.k) { layout.k = key; st.width = cw + 'px'; st.height = ch + 'px'; st.left = (w - cw) / 2 + 'px'; st.top = (h - ch) / 2 + 'px'; const pr = Math.min(devicePixelRatio, 1600 / cw, S.light ? Math.sqrt([5.2e5, 3.8e5, 2.8e5, 2e5][lvl] / (cw * ch)) : 9); // leve: perto da nitidez da própria câmera
+    layout.r = { x: (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch }; view.resize(Math.round(cw * pr), Math.round(ch * pr), W0, H0, S.light ? .7 : 1); }
   return { w, h, s };
 }
 // Lente: centro em fração da tela (sobrevive a girar o celular), raio em fração do menor lado
@@ -194,17 +204,23 @@ function render(dt) {
   view.vid.uDim.value = qv?.dim ?? pv?.dim ?? S.dim ?? (MODES[S.mode].bone[0] === 'x' ? .86 : 1);
   const vis = hands.filter(q => q.O); view.render(face.T ? face : null, faceA, vis, L, qv?.dark ?? pv?.dark ?? MODES[S.mode].dark, f, pv?.ghost, pv ? pv.mask : null, ln && { x: S.mirror ? layout.r.x + layout.r.w - ln.x : ln.x - layout.r.x, y: layout.r.y + layout.r.h - ln.y, r: ln.r, w: layout.r.w, h: layout.r.h });
   if (ln) { off.ring = ln; off.inside = (x, y) => Math.hypot(x - ln.x, y - ln.y) < ln.r - 3; }
-  labels.draw(w, h, Math.min(devicePixelRatio, S.light ? 1.5 : 2), face.T ? face : null, faceA, vis, qv ? quiz.reveal : S.labels > 0, L, to, f, qv ? ['f', 'h0', 'h1'].map(p => p + quiz.item.n).find(k => labels.st.has(k)) ?? null : focusKey(), qv ? 2 : S.labels, dt, off);
+  labels.draw(w, h, Math.min(devicePixelRatio, S.light ? 1.5 : 2), face.T ? face : null, faceA, vis, qv ? quiz.reveal : S.labels > 0, L, to, f, qv ? ['f', 'h0', 'h1'].map(p => p + quiz.item.n).find(k => labels.st.has(k)) ?? null : focusKey(), qv ? 2 : S.labels, dt, off, S.light);
   if (quiz.on) quiz.need(faceSeen, hands.some(q => q.active));
   if (recorder.active) { recorder.frame(view.r.domElement, layout.r, labels.cv, S.mirror); const t = Math.floor((performance.now() - recorder.t0) / 1000), x = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); if ($('#recTime').textContent !== x) $('#recTime').textContent = x; }
   $('#hint').textContent = S.region === 'maos' ? 'Mostre as mãos para a câmera.' : S.region === 'cabeca' ? 'Fique de frente para a câmera.' : 'Fique de frente para a câmera. Levante as mãos para ver os ossos delas.';
   $('#hint').hidden = quiz.on || document.body.classList.contains('clean') || faceSeen || hands.some(q => q.active) || !$('#msg').hidden;
 }
-let hinted = false, since = 0; // sugere o Modo leve uma vez, se o celular não estiver dando conta
-function setLight(on) { S.light = on; view?.setLight(on); syncUI(); tell(on ? 'Modo leve ligado: mais fluido, com menos detalhe.' : 'Modo leve desligado: detalhe máximo.'); }
+let shownT = 0, mean = 1 / 30, hinted = false, since = 0; // sugere o Modo leve uma vez, se o celular não estiver dando conta
+let detailFps = false; $('#fps').onclick = () => { detailFps = !detailFps; };
+function setLight(on) {
+  S.light = on; lvl = 0; pace = 16; paceT = 0; view?.setLight(on); syncUI(); if (W.face) trackers().catch(e => { console.warn(e); });
+  tell(on ? 'Modo leve ligado: mais fluido, com menos detalhe.' : 'Modo leve desligado: detalhe máximo.'); }
 $('#light').onclick = () => setLight(!S.light);
 let tk = 0;
-function tick(now) { requestAnimationFrame(tick); if (!video) return; if (frozen) { if (shown) render(Math.min(.1, (now - tk) / 1000)); } else { capture(); show(performance.now()); } tk = now; }
+function tick(now) {
+  requestAnimationFrame(tick); if (!video) return; const gap = now - tk; if (gap < 1000) pace += (gap - pace) * .03;
+  if (S.light && shown && !frozen) { paceT ||= now; if (gap > 1000) paceT = now; if (now - paceT > 4000) { paceT = now; if (pace > 38 && lvl < 3) lvl++; } }
+  if (frozen) { if (shown) render(Math.min(.1, (now - tk) / 1000)); } else { capture(); show(performance.now()); } tk = now; }
 
 let notice; const tell = (t, ms = 4500) => { $('#toast').textContent = t; $('#toast').hidden = false; clearTimeout(notice); notice = setTimeout(() => { $('#toast').hidden = true; }, ms); };
 const recorder = new Recorder((on, blob, err) => {

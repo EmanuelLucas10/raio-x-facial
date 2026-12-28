@@ -43,7 +43,7 @@ export class View {
     if (on === this.light) return; this.light = on; for (const G of Object.values(this.geo)) G.setIndex(on ? G.lite : G.full);
     for (const s of [this.comp, this.mask, this.maskC, ...Object.values(this.S).flatMap(q => Object.values(q)), ...this.eyes.flatMap(e => [e.x, e.s])]) { const m = s.children[0].material; if (on) m.defines = { ...m.defines, LITE: 1 }; else delete m.defines.LITE; m.needsUpdate = true; }
   }
-  resize(w, h, vw, vh) { this.r.setPixelRatio(1); this.r.setSize(w, h, false); const k = 1; this.rt.setSize(Math.round(w * k), Math.round(h * k)); this.comp.u.uTexel.value.set(1 / (w * k), 1 / (h * k)); this.vw = vw; this.vh = vh; }
+  resize(w, h, vw, vh, k = 1) { this.r.setPixelRatio(1); this.r.setSize(w, h, false); this.rt.setSize(Math.round(w * k), Math.round(h * k)); this.comp.u.uTexel.value.set(1 / (w * k), 1 / (h * k)); this.vw = vw; this.vh = vh; }
   video(bmp) { // textura nova só quando o tamanho muda
     if (!this.tex || this.tw !== bmp.width || this.th !== bmp.height) { this.tex?.dispose(); this.tw = bmp.width; this.th = bmp.height; const t = this.tex = new THREE.Texture(bmp); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.flipY = false; this.vid.uV.value = t; }
     this.tex.image = bmp; this.tex.needsUpdate = true;

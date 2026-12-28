@@ -64,3 +64,4 @@ body:has(#parts:not([hidden])) #bar{display:none}#parts{max-width:calc(100vw - 3
 .lensing #bar,.lensing #show{opacity:0;pointer-events:none}
 @media(max-width:760px){.peel #lensBtn{padding:9px 10px;font-size:13px}.peel div button{font-size:12px}}
 #light[aria-pressed=true]{border-color:#7fb0ff;background:#dfe9ff;color:#0a1020}
+#fps{white-space:pre-line;text-align:right;pointer-events:auto;cursor:pointer}

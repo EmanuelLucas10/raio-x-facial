@@ -5,7 +5,7 @@ export class Labels {
     // pontos de rótulo mais legíveis que o centro da peça
     const set = (n, a) => { const b = this.byName[n], p = b[0], q = b[1] ?? p; this.byName[n] = [{ ...p, a: [-a[0], a[1], a[2]] }, { ...q, a }]; }; set('Mandíbula', [2.2, -7.2, 3.7]); set('Osso temporal', [6.9, 3.3, -2.2]); this.w = {}; this.byD = {}; man.parts.forEach((p, i) => { if (p.d) (this.byD[p.d] ??= []).push({ ...p, i }); }); }
   /** to: função (x,y px do vídeo centrado) -> [x,y] na tela */
-  draw(W, H, dpr, face, faceA, hands, on, L, to, focal, hover, density, dt, off) {
+  draw(W, H, dpr, face, faceA, hands, on, L, to, focal, hover, density, dt, off, light) {
     const g = this.g; if (this.cv.width !== Math.round(W * dpr) || this.cv.height !== Math.round(H * dpr)) { this.cv.width = Math.round(W * dpr); this.cv.height = Math.round(H * dpr); }
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); this.hits = []; if (off.ring) this.ring(off.ring); if (!on) { this.st.clear(); return; }
     const fs = Math.max(11.5, Math.min(16, H / 62)), items = [], seen = new Set(); this.fs = fs;
@@ -55,15 +55,21 @@ export class Labels {
       seen.add(t.k); let s = this.st.get(t.k); if (!s) { s = { x: t.col, y: t.ty, a: 0, side: t.side }; this.st.set(t.k, s); } if (s.side !== t.side) { s.side = t.side; s.x = t.col; s.a = 0; }
       s.x += (t.col - s.x) * e; s.y += (t.ty - s.y) * e; s.a += (t.a - s.a) * e;
       const L0 = t.side === 'L', hot = hover === t.k, soft = t.g === 'muscle' || t.g === 'brain' || t.g === 'handMuscle', dir = L0 ? 1 : -1;
-      g.globalAlpha = s.a * (hover && !hot ? .35 : 1); g.font = `${soft ? 500 : 650} ${fs}px "Segoe UI Variable Text","Segoe UI",sans-serif`; const w = this.w[g.font + t.n] ??= g.measureText(t.n).width;
+      g.globalAlpha = s.a * (hover && !hot ? .35 : 1); const font = `${soft ? 500 : 650} ${fs}px "Segoe UI Variable Text","Segoe UI",sans-serif`; if (!light) g.font = font; const w = this.w[font + t.n] ??= (g.font = font, g.measureText(t.n).width);
       const col = hot ? '#ffd257' : t.g === 'muscle' || t.g === 'handMuscle' ? '#ffc9c2' : t.g === 'brain' ? '#ffd9c4' : t.g === 'skin' ? '#9cc4ff' : '#fff';
       const px = s.x + dir * 6, kx = s.x + dir * 24;
-      for (const [c, lw] of [['rgba(0,0,0,.45)', 2.6], [col, hot ? 1.6 : .9]]) { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(px, s.y); g.lineTo(kx, s.y); g.lineTo(t.ax, t.ay); g.stroke(); }
+      for (const [c, lw] of light ? [[col, hot ? 1.8 : 1.1]] : [['rgba(0,0,0,.45)', 2.6], [col, hot ? 1.6 : .9]]) { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(px, s.y); g.lineTo(kx, s.y); g.lineTo(t.ax, t.ay); g.stroke(); }
       g.fillStyle = col; g.beginPath(); g.arc(t.ax, t.ay, hot ? 4 : 2.3, 0, 7); g.fill();
-      g.textAlign = L0 ? 'right' : 'left'; g.strokeStyle = 'rgba(0,0,0,.72)'; g.lineWidth = 3.2; g.strokeText(t.n, s.x, s.y); g.fillText(t.n, s.x, s.y);
+      if (light) { const q = this.sprite(t.n, font, col, w, fs, dpr); g.drawImage(q, (L0 ? s.x - w : s.x) - 4, s.y - fs, q.width / dpr, q.height / dpr); }
+      else { g.textAlign = L0 ? 'right' : 'left'; g.strokeStyle = 'rgba(0,0,0,.72)'; g.lineWidth = 3.2; g.strokeText(t.n, s.x, s.y); g.fillText(t.n, s.x, s.y); }
       this.hits.push({ k: t.k, n: t.n, g: t.g, ax: t.ax, ay: t.ay, ids: t.ids, hid: t.hid, x0: L0 ? s.x - w - 4 : s.x - 4, x1: L0 ? s.x + 4 : s.x + w + 4, y0: s.y - gap / 2, y1: s.y + gap / 2 });
     }
     g.globalAlpha = 1; for (const k of this.st.keys()) if (!seen.has(k)) this.st.delete(k);
+  }
+  /** Nome já desenhado, guardado para repetir sem custo (Modo leve). */
+  sprite(n, font, col, w, fs, dpr) {
+    const k = [n, font, col, dpr].join('|'), m = this.sp ??= new Map(); let c = m.get(k); if (c) return c; if (m.size > 160) m.clear();
+    c = document.createElement('canvas'); c.width = Math.ceil((w + 8) * dpr); c.height = Math.ceil(fs * 2 * dpr); const g = c.getContext('2d'); g.scale(dpr, dpr); g.font = font; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.72)'; g.lineWidth = 3.2; g.strokeText(n, 4, fs); g.fillStyle = col; g.fillText(n, 4, fs); m.set(k, c); return c;
   }
   /** Aro da lente. */
   ring({ x, y, r }) {
