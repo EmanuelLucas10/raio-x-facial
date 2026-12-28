@@ -9,6 +9,7 @@ Dê dois cliques em `Iniciar Raio-X.bat` e permita a webcam. É preciso ter o No
 - **Camadas** (setas `←` e `→`): o controle deslizante retira aos poucos a pele, os músculos e os ossos, até o cérebro.
 - **Lente** (tecla `L`): a anatomia só aparece dentro de um círculo. Arraste para mover; rodinha do mouse ou dois dedos mudam o tamanho.
 - **Quiz** (tecla `Q`): uma parte acende em você e você escolhe o nome. Níveis: Fácil (10 perguntas), Médio (20), Difícil (40, com nomes específicos) e Completo (todas as partes do que você escolheu, até 136). **Misturar tudo** junta todas as regiões e assuntos. Responda com o mouse ou com `1` a `4`; `Enter` avança e `Esc` sai.
+- **Modo leve** (em **Mais**): deixa o app mais fluido em celulares e computadores simples, com menos detalhe. A escolha fica salva no aparelho.
 - **Gravar vídeo** (tecla `G`): salva em Downloads a imagem com ossos e nomes, sem os botões. Marque "Com som" para usar o microfone.
 - **Clique em um nome** (ou no `i` do painel de partes) para abrir a ficha. `Esc` fecha.
 - **Passe o mouse em um nome** para destacar a estrutura.

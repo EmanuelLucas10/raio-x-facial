@@ -16,11 +16,11 @@ export class View {
       const G = new THREE.BufferGeometry(), at = (k, T, norm) => d[k] && G.setAttribute('a' + k, new THREE.BufferAttribute(new T(bin, d[k].o, d[k].n), 4, norm));
       at('P', Int16Array, true); at('N', Int8Array, true); at('M', Uint8Array, true); at('F', Int16Array, true); at('X', Uint8Array, false); at('W', Uint8Array, true);
       if (!g.startsWith('hand')) weights(G);
-      G.setIndex(new THREE.BufferAttribute(new Uint32Array(bin, d.I.o, d.I.n), 1)); geo[g] = G;
+      G.full = new THREE.BufferAttribute(new Uint32Array(bin, d.I.o, d.I.n), 1); G.lite = d.Q ? new THREE.BufferAttribute(new Uint32Array(bin, d.Q.o, d.Q.n), 1) : G.full; G.setIndex(G.full); geo[g] = G;
     }
     const mat = (vs, fs, uni, solid, extra) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...uni }, side: THREE.DoubleSide, transparent: true,
       ...(solid ? { depthTest: true, depthWrite: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } : { depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }), ...extra });
-    this.tex = null; this.vid = { uV: U(null), uDim: U(1) };
+    this.geo = geo; this.light = false; this.tex = null; this.vid = { uV: U(null), uDim: U(1) };
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const scene = (g, m) => { const s = new THREE.Scene(), o = new THREE.Mesh(g, m); o.frustumCulled = false; s.add(o); s.u = m.uniforms; return s; };
     this.bg = scene(tri, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SH.bgVert, fragmentShader: SH.bgFrag, uniforms: this.vid, depthTest: false, depthWrite: false }));
@@ -37,6 +37,11 @@ export class View {
     this.mask = scene(geo.skin, mat(SH.headVert, SH.maskFrag, mk(), true)); this.maskC = scene(geo.skin, mat(SH.headVert, SH.maskFrag, { ...mk(), uCut: U(new THREE.Vector2()), uDir: U(1) }, true, { defines: { CUT: 1 } }));
     const sph = new THREE.SphereGeometry(1, 48, 32); sph.rotateX(Math.PI / 2);
     this.eyes = man.eyes.map(e => { const uni = x => ({ uCenter: U(new THREE.Vector3(...e.c)), uR: U(e.r * .92), uGaze: U(new THREE.Vector3(0, 0, 1)), uXray: U(x), uGain: U(1) }); return { x: scene(sph, mat(SH.eyeVert, SH.eyeFrag, uni(1), false)), s: scene(sph, mat(SH.eyeVert, SH.eyeFrag, uni(0), true)) }; });
+  }
+  /** Modo leve: menos triângulos e pintura mais simples. */
+  setLight(on) {
+    if (on === this.light) return; this.light = on; for (const G of Object.values(this.geo)) G.setIndex(on ? G.lite : G.full);
+    for (const s of [this.comp, this.mask, this.maskC, ...Object.values(this.S).flatMap(q => Object.values(q)), ...this.eyes.flatMap(e => [e.x, e.s])]) { const m = s.children[0].material; if (on) m.defines = { ...m.defines, LITE: 1 }; else delete m.defines.LITE; m.needsUpdate = true; }
   }
   resize(w, h, vw, vh) { this.r.setPixelRatio(1); this.r.setSize(w, h, false); const k = 1; this.rt.setSize(Math.round(w * k), Math.round(h * k)); this.comp.u.uTexel.value.set(1 / (w * k), 1 / (h * k)); this.vw = vw; this.vh = vh; }
   video(bmp) { // textura nova só quando o tamanho muda
@@ -58,7 +63,7 @@ export class View {
       if (mask) { this.maskC.u.uCut.value.set(mask[0], mask[1]); this.draw(this.maskC, dark * faceA); } else if (mask === null) this.draw(this.mask, dark * faceA); r.clearDepth();
     }
     const eye = m => { if (L.eye?.[0] === m) this.eyes.forEach((e, i) => { e[m].u.uGaze.value.fromArray(face.gaze[i]); this.draw(e[m], L.eye[1] * faceA); }); };
-    const head = m => { if (!face || faceA <= .01) return; for (const g of ORDER[m]) for (const q of [L[g === 'pulp' ? 'tooth' : g], ghost[g === 'pulp' ? 'tooth' : g]]) if (q?.[0] === m) this.draw(this.pick(g, m, q[2]), q[1] * faceA); eye(m); };
+    const head = m => { if (!face || faceA <= .01) return; for (const g of ORDER[m]) if (g !== 'pulp' || !this.light || this.u.uZone.value === 3) for (const q of [L[g === 'pulp' ? 'tooth' : g], ghost[g === 'pulp' ? 'tooth' : g]]) if (q?.[0] === m) this.draw(this.pick(g, m, q[2]), q[1] * faceA); eye(m); };
     const hand = m => { for (const h of hands) { if (h.alpha < .01) continue; if (m === 's') r.clearDepth(); for (const g of ['handMuscle', 'handBone']) if (L[g]?.[0] === m) { const q = this.pick(g, m, L[g][2]); q.u.uB.value = h.mats; this.draw(q, L[g][1] * h.alpha); } } };
     head('s'); hand('s');
     // raio-X do rosto e das mãos num único acúmulo HDR

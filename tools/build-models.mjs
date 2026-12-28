@@ -110,6 +110,11 @@ const simplify = (m, r) => {
   for (let i = 0; i < idx.length; i++) { const v = idx[i]; if (map[v] < 0) { map[v] = keep.length; keep.push(v); } idx[i] = map[v]; }
   return { idx, keep };
 };
+// segunda lista de triângulos, bem menor, para o Modo leve (usa os mesmos vértices)
+const LITE = { bone: .38, tooth: .07, muscle: .45, brain: .3, skin: .5, handBone: .35, handMuscle: .35 };
+const lite = (p, g, base) => { const n = p.idx.length, min = g === 'tooth' ? 1200 : 3600; // peças pequenas e finas ficam inteiras, para não abrir furos
+  if (n <= min || /nasal|maxilla|ethmoid|lacrimal|vomer/.test(p.n)) return Array.from(p.idx, i => i + base);
+  const [x] = MeshoptSimplifier.simplify(p.idx, p.pos, 3, Math.max(min, Math.floor(n * LITE[g] / 3) * 3), g === 'tooth' ? .03 : .012); return Array.from(x, i => i + base); };
 const take = (a, keep, s = 3) => { const o = new a.constructor(keep.length * s); keep.forEach((v, i) => { for (let k = 0; k < s; k++) o[i * s + k] = a[v * s + k]; }); return o; };
 const volume = (p, x) => { let v = 0; for (let i = 0; i < x.length; i += 3) { const a = x[i] * 3, b = x[i + 1] * 3, c = x[i + 2] * 3; v += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]); } return v; };
 const prep = (p, f, ratio) => {
@@ -216,7 +221,7 @@ const pulps = [];
 for (const g of ['bone', 'tooth', 'muscle', 'brain', 'skin']) {
   const ps = by(g); const nv = ps.reduce((s, p) => s + p.pos.length / 3, 0), ni = ps.reduce((s, p) => s + p.idx.length, 0);
   const P = new Int16Array(nv * 4), N = new Int8Array(nv * 4), M = new Uint8Array(nv * 4), F = g === 'muscle' || g === 'tooth' ? new Int16Array(nv * 4) : null, I = new Uint32Array(ni);
-  let v = 0, k = 0;
+  let v = 0, k = 0; const Q = [];
   for (const p of ps) {
     const pid = manifest.parts.length, n = p.pos.length / 3;
     const ao = g === 'skin' ? null : bakeAO(p, g === 'brain' ? brVox : g === 'muscle' ? musVox : hardVox, g === 'bone' || g === 'tooth' ? .1 : .12, 26);
@@ -235,12 +240,13 @@ for (const g of ['bone', 'tooth', 'muscle', 'brain', 'skin']) {
       v++;
     }
     for (const x of p.idx) I[k++] = x + v - n;
+    for (const x of lite(p, g, v - n)) Q.push(x);
     // âncora do rótulo: ponto da superfície voltado para fora, perto do centro
     let best = 0, bs = -1e9; const out = [c[0], c[1] - 1, c[2] - 0].map(x => x); const ol = Math.hypot(...out) || 1;
     for (let i = 0; i < n; i++) { const q = i * 3, d = Math.hypot(p.pos[q] - c[0], p.pos[q + 1] - c[1], p.pos[q + 2] - c[2]); const s = (p.nor[q] * out[0] + p.nor[q + 1] * out[1] + p.nor[q + 2] * out[2]) / ol * 1.2 - d * .5 + (ao ? ao[i] / 255 : 0) * .8 + p.pos[q + 2] * .1; if (s > bs) { bs = s; best = q; } }
     manifest.parts.push({ id: p.id, name: p.label, g, a: [...p.pos.subarray(best, best + 3)].map(x => +x.toFixed(3)), c: c.map(x => +x.toFixed(3)), jaw: isJaw(p) ? 1 : 0 });
   }
-  manifest.groups[g] = { P: put(P), N: put(N), M: put(M), F: F && put(F), I: put(I) };
+  manifest.groups[g] = { P: put(P), N: put(N), M: put(M), F: F && put(F), I: put(I), Q: put(new Uint32Array(Q)) };
   console.log(g, ps.length, 'peças', ni / 3, 'triângulos', nv, 'vértices');
 }
 { // polpa e canais dos dentes (mesmo número de peça do dente)
@@ -280,7 +286,7 @@ const hv = voxels(hb, 1), hmv = voxels([...hb, ...hm], 1), grids = hb.map(b => n
 const box = hb.map(b => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < b.full.length; i++) { lo[i % 3] = Math.min(lo[i % 3], b.full[i]); hi[i % 3] = Math.max(hi[i % 3], b.full[i]); } return q => Math.hypot(...[0, 1, 2].map(k => Math.max(lo[k] - q[k], 0, q[k] - hi[k]))); });
 for (const [g, ps] of [['handBone', hb], ['handMuscle', hm]]) {
   const nv = ps.reduce((s, p) => s + p.pos.length / 3, 0), ni = ps.reduce((s, p) => s + p.idx.length, 0);
-  const P = new Int16Array(nv * 4), N = new Int8Array(nv * 4), M = new Uint8Array(nv * 4), F = new Int16Array(nv * 4), X = new Uint8Array(nv * 4), W = new Uint8Array(nv * 4), I = new Uint32Array(ni); let v = 0, k = 0;
+  const P = new Int16Array(nv * 4), N = new Int8Array(nv * 4), M = new Uint8Array(nv * 4), F = new Int16Array(nv * 4), X = new Uint8Array(nv * 4), W = new Uint8Array(nv * 4), I = new Uint32Array(ni), Q = []; let v = 0, k = 0;
   ps.forEach((p, pi) => {
     const pid = manifest.hand.parts.length, n = p.pos.length / 3, ao = bakeAO(p, g === 'handBone' ? hv : hmv, 1, 14), fib = g === 'handMuscle' ? fibers(p, '') : null; const c = [0, 0, 0];
     for (let i = 0; i < n; i++) {
@@ -294,9 +300,10 @@ for (const [g, ps] of [['handBone', hb], ['handMuscle', hm]]) {
       v++;
     }
     for (const x of p.idx) I[k++] = x + v - n;
+    for (const x of lite(p, g, v - n)) Q.push(x);
     manifest.hand.parts.push({ id: p.id, name: p.label, g, c: c.map(x => +x.toFixed(2)) });
   });
-  manifest.groups[g] = { P: put(P), N: put(N), M: put(M), F: put(F), X: put(X), W: put(W), I: put(I) }; console.log(g, ps.length, ni / 3, 'triângulos');
+  manifest.groups[g] = { P: put(P), N: put(N), M: put(M), F: put(F), X: put(X), W: put(W), I: put(I), Q: put(new Uint32Array(Q)) }; console.log(g, ps.length, ni / 3, 'triângulos');
 }
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'anatomia.bin'), Buffer.concat(bufs)); fs.writeFileSync(path.join(OUT, 'anatomia.json'), JSON.stringify(manifest));

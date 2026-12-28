@@ -18,14 +18,14 @@ const MODES = {
 };
 const LAYERS = { bone: ['bone', 'handBone'], tooth: ['tooth'], muscle: ['muscle', 'handMuscle'], brain: ['brain'], eye: ['eye'], skin: ['skin'] };
 const EXTRA = { muscle: 1, brain: 1, skin: .9, eye: 1, bone: 1, tooth: 1, handBone: 1, handMuscle: 1 };
-const S = { mode: 'raiox', layers: {}, labels: 1, power: 1, mirror: true, region: 'ambos', peel: null, lens: false, lensR: .27, off: { head: new Set(), hand: new Set() } };
+const S = { mode: 'raiox', layers: {}, labels: 1, power: 1, mirror: true, region: 'ambos', peel: null, lens: false, lensR: .27, light: false, off: { head: new Set(), hand: new Set() } };
 const quiz = new Quiz($('#quiz'), () => quizChange()), NONE = new Set();
 const REGION = () => (quiz.on ? quiz.cfg.region : S.region), HEAD = () => REGION() !== 'maos', HANDS = () => REGION() !== 'cabeca';
 try { // lembra as escolhas da última vez
   const o = JSON.parse(localStorage.getItem('raiox') || '{}'); if (MODES[o.mode]) S.mode = o.mode; if (['ambos', 'cabeca', 'maos'].includes(o.region)) S.region = o.region;
-  if (o.layers && typeof o.layers === 'object') S.layers = o.layers; if ([0, 1, 2].includes(o.labels)) S.labels = o.labels; if (typeof o.peel === 'number' && o.peel >= 0 && o.peel <= 3) S.peel = o.peel; S.lens = o.lens === true; if (o.lensR >= .1 && o.lensR <= .6) S.lensR = o.lensR; if (typeof o.mirror === 'boolean') S.mirror = o.mirror; S.off = { head: new Set(o.head), hand: new Set(o.hand) };
+  if (o.layers && typeof o.layers === 'object') S.layers = o.layers; if ([0, 1, 2].includes(o.labels)) S.labels = o.labels; if (typeof o.peel === 'number' && o.peel >= 0 && o.peel <= 3) S.peel = o.peel; S.lens = o.lens === true; S.light = o.light === true; if (o.lensR >= .1 && o.lensR <= .6) S.lensR = o.lensR; if (typeof o.mirror === 'boolean') S.mirror = o.mirror; S.off = { head: new Set(o.head), hand: new Set(o.hand) };
 } catch { /* sem preferências salvas */ }
-const save = () => { try { localStorage.setItem('raiox', JSON.stringify({ mode: S.mode, region: S.region, peel: S.peel, lens: S.lens, lensR: S.lensR, layers: S.layers, labels: S.labels, mirror: S.mirror, head: [...S.off.head], hand: [...S.off.hand] })); } catch { /* navegação privada */ } };
+const save = () => { try { localStorage.setItem('raiox', JSON.stringify({ mode: S.mode, region: S.region, peel: S.peel, lens: S.lens, lensR: S.lensR, light: S.light, layers: S.layers, labels: S.labels, mirror: S.mirror, head: [...S.off.head], hand: [...S.off.hand] })); } catch { /* navegação privada */ } };
 let view, labels, face, hands, video, stream, f = 1, W0 = 0, H0 = 0, hover = null, frozen = false, hidden = { head: [], hand: [] };
 
 function layersFor() {
@@ -50,7 +50,7 @@ function syncUI() {
   document.querySelectorAll('#parts input[data-name]').forEach(i => { i.checked = layerOn(i.dataset.cat) && !S.off[i.dataset.where].has(i.dataset.name); });
   press('[data-layer]', b => { const l = [...document.querySelectorAll(`#parts input[data-cat=${b.dataset.layer}]`)]; return layerOn(b.dataset.layer) && (!l.length || l.some(i => i.checked)); });
   document.querySelectorAll('#parts input[data-group]').forEach(i => { const l = [...i.closest('details').querySelectorAll('input[data-name]')], n = l.filter(x => x.checked).length; i.checked = n > 0; i.indeterminate = n > 0 && n < l.length; i.closest('summary').querySelector('span').textContent = n + ' de ' + l.length; });
-  $('#lensBtn').setAttribute('aria-pressed', S.lens); $('#lensSize').hidden = !S.lens; $('#lensR').value = S.lensR * 100;
+  $('#light').setAttribute('aria-pressed', S.light); $('#lensBtn').setAttribute('aria-pressed', S.lens); $('#lensSize').hidden = !S.lens; $('#lensR').value = S.lensR * 100;
   document.querySelectorAll('#parts section').forEach(e => { e.hidden = e.dataset.where === 'head' ? !HEAD() : !HANDS(); });
   save();
 }
@@ -87,8 +87,8 @@ function buildParts(man) {
 
 async function load() {
   msg('Carregando a anatomia 3D…');
-  const [man, bin] = await Promise.all([fetch('models/anatomia.json?v=4').then(r => r.json()), fetch('models/anatomia.bin?v=4').then(r => r.arrayBuffer())]);
-  detail(man); view = new View($('#gl'), man, bin); view.onError = t => tell('A placa de vídeo deste aparelho recusou parte do desenho. Detalhe: ' + (t || 'sem descrição'), 20000); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
+  const [man, bin] = await Promise.all([fetch('models/anatomia.json?v=5').then(r => r.json()), fetch('models/anatomia.bin?v=5').then(r => r.arrayBuffer())]);
+  detail(man); view = new View($('#gl'), man, bin); view.setLight(S.light); view.onError = t => tell('A placa de vídeo deste aparelho recusou parte do desenho. Detalhe: ' + (t || 'sem descrição'), 20000); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
   hidden = { head: man.parts.map(p => p.name), hand: man.hand.parts.map(p => p.name) };
   msg('Carregando o rastreamento facial…');
   const boot = (kind, order) => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => no(new Error(e.message || 'falha no rastreador')); w.onmessage = ({ data }) => (data.ready ? (console.info(kind, data.ready), ok(w)) : no(new Error(data.error))); w.postMessage({ init: kind, order, base: new URL('.', document.baseURI).href }); });
@@ -123,16 +123,17 @@ const fill = (lm, out) => { let cz = 0; if (lm.length > 30) for (const i of [10,
 const W = { face: null, hand: null, fb: false, hbz: false }, STAT = { face: 0, hand: 0, render: 0, delay: 60 };
 let n = 0, faceA = 0, fps = 30, faceSeen = false, shown = null, prevT = 0, handT = 0, faceT = 0, sentT = 0, handSeen = 0, latency = 45, interval = 45, watched = null, fresh = false, busy = false;
 const LAG = 26; // ms: atraso medido da suavização interna do MediaPipe, descontado no carimbo de tempo
+const side = () => (S.light ? 480 : 800); // largura da imagem entregue aos rastreadores
 const queue = []; // quadros da câmera à espera do instante de aparecer
 
 // 1) Todo quadro da câmera entra na fila; os rastreadores pegam o mais novo quando ficam livres.
 async function capture() {
   if (watched !== video) { watched = video; fresh = true; const v = video, next = () => { if (v !== video) return; fresh = true; v.requestVideoFrameCallback(next); }; v.requestVideoFrameCallback(next); }
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw || busy || frozen || video.readyState < 2 || !fresh) return;
-  busy = true; fresh = false; const t = performance.now(), wf = HEAD() && !W.fb, wh = HANDS() && !W.hbz && t - handT > (hands.some(h => h.active) ? (HEAD() ? 85 : 0) : 350); if (wf) { W.fb = true; sentT = t; } if (wh) { W.hbz = true; handT = t; }
+  busy = true; fresh = false; const t = performance.now(), wf = HEAD() && !W.fb, wh = HANDS() && !W.hbz && t - handT > (hands.some(h => h.active) ? (HEAD() ? (S.light ? 130 : 85) : 0) : S.light ? 700 : 350); if (wf) { W.fb = true; sentT = t; } if (wh) { W.hbz = true; handT = t; }
   try {
-    const small = { resizeWidth: 800, resizeHeight: Math.round(vh * 800 / vw), resizeQuality: 'low' };
-    const [bmp, a, b] = await Promise.all([createImageBitmap(video), wf ? createImageBitmap(video, vw > 800 ? small : {}) : null, wh ? createImageBitmap(video) : null]);
+    const small = { resizeWidth: side(), resizeHeight: Math.round(vh * side() / vw), resizeQuality: 'low' };
+    const [bmp, a, b] = await Promise.all([createImageBitmap(video), wf ? createImageBitmap(video, vw > side() ? small : {}) : null, wh ? createImageBitmap(video, S.light && vw > side() ? small : {}) : null]);
     if (vw !== W0 || vh !== H0) { W0 = vw; H0 = vh; f = Math.max(vw, vh) * .9; face.recalibrate(); }
     queue.push({ bmp, t }); while (queue.length > 7) queue.shift().bmp.close(); n++;
     if (a) W.face.postMessage({ id: n, bmp: a, t }, [a]); if (b) W.hand.postMessage({ id: n, bmp: b, t }, [b]);
@@ -147,7 +148,7 @@ function onFace({ data: r }) {
 /** Rastreador livre: já entrega o quadro mais novo da fila, sem esperar a câmera. */
 async function feed() {
   const q = queue.at(-1); if (!HEAD() || !q || W.fb || q.t <= sentT) return; W.fb = true; sentT = q.t;
-  try { const b = q.bmp, a = await createImageBitmap(b, b.width > 800 ? { resizeWidth: 800, resizeHeight: Math.round(b.height * 800 / b.width), resizeQuality: 'low' } : {}); W.face.postMessage({ id: n, bmp: a, t: q.t }, [a]); } catch (e) { W.fb = false; }
+  try { const b = q.bmp, a = await createImageBitmap(b, b.width > side() ? { resizeWidth: side(), resizeHeight: Math.round(b.height * side() / b.width), resizeQuality: 'low' } : {}); W.face.postMessage({ id: n, bmp: a, t: q.t }, [a]); } catch (e) { W.fb = false; }
 }
 function onHand({ data: r }) {
   W.hbz = false; if (r.error) { console.warn(r.error); return; } STAT.hand = r.ms; if (frozen || !HANDS()) return;
@@ -165,12 +166,14 @@ function show(now) {
   let q = null; while (queue.length && now - queue[0].t >= STAT.delay - 6) { q?.bmp.close(); q = queue.shift(); } if (!q) return;
   const dt = Math.min(.12, Math.max(.004, (q.t - prevT) / 1000)); prevT = q.t; view.video(q.bmp); shown?.close(); shown = q.bmp;
   const t0 = performance.now(); if (face.active) face.solve(q.t, dt, f); for (const h of hands) if (h.active) h.solve(q.t, f); render(dt); STAT.render = performance.now() - t0;
-  fps += (1 / dt - fps) * .05; if (n % 15 === 0) $('#fps').textContent = Math.round(fps) + ' fps';
+  fps += (1 / dt - fps) * .05; if (TOUCH && !S.light && !hinted && now - (since ||= now) > 9000 && fps < 20) { hinted = true; tell('Está travando? Toque em Mais e ligue o Modo leve.', 8000); }
+  if (n % 15 === 0) $('#fps').textContent = Math.round(fps) + ' fps';
 }
 
 function layout() {
   const w = innerWidth, h = innerHeight, s = Math.max(w / W0, h / H0) > 1.35 * Math.min(w / W0, h / H0) ? Math.min(w / W0, h / H0) : Math.max(w / W0, h / H0), cw = W0 * s, ch = H0 * s, st = $('#gl').style;
-  const key = [w, h, W0, H0, devicePixelRatio].join(); if (key !== layout.k) { layout.k = key; st.width = cw + 'px'; st.height = ch + 'px'; st.left = (w - cw) / 2 + 'px'; st.top = (h - ch) / 2 + 'px'; const pr = Math.min(devicePixelRatio, 1600 / cw); layout.r = { x: (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch }; view.resize(Math.round(cw * pr), Math.round(ch * pr), W0, H0); }
+  const key = [w, h, W0, H0, devicePixelRatio, S.light].join(); if (key !== layout.k) { layout.k = key; st.width = cw + 'px'; st.height = ch + 'px'; st.left = (w - cw) / 2 + 'px'; st.top = (h - ch) / 2 + 'px'; const pr = Math.min(devicePixelRatio, 1600 / cw, S.light ? Math.sqrt(8e5 / (cw * ch)) : 9); // leve: perto da nitidez da própria câmera
+    layout.r = { x: (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch }; view.resize(Math.round(cw * pr), Math.round(ch * pr), W0, H0); }
   return { w, h, s };
 }
 // Lente: centro em fração da tela (sobrevive a girar o celular), raio em fração do menor lado
@@ -191,12 +194,15 @@ function render(dt) {
   view.vid.uDim.value = qv?.dim ?? pv?.dim ?? S.dim ?? (MODES[S.mode].bone[0] === 'x' ? .86 : 1);
   const vis = hands.filter(q => q.O); view.render(face.T ? face : null, faceA, vis, L, qv?.dark ?? pv?.dark ?? MODES[S.mode].dark, f, pv?.ghost, pv ? pv.mask : null, ln && { x: S.mirror ? layout.r.x + layout.r.w - ln.x : ln.x - layout.r.x, y: layout.r.y + layout.r.h - ln.y, r: ln.r, w: layout.r.w, h: layout.r.h });
   if (ln) { off.ring = ln; off.inside = (x, y) => Math.hypot(x - ln.x, y - ln.y) < ln.r - 3; }
-  labels.draw(w, h, Math.min(devicePixelRatio, 2), face.T ? face : null, faceA, vis, qv ? quiz.reveal : S.labels > 0, L, to, f, qv ? ['f', 'h0', 'h1'].map(p => p + quiz.item.n).find(k => labels.st.has(k)) ?? null : focusKey(), qv ? 2 : S.labels, dt, off);
+  labels.draw(w, h, Math.min(devicePixelRatio, S.light ? 1.5 : 2), face.T ? face : null, faceA, vis, qv ? quiz.reveal : S.labels > 0, L, to, f, qv ? ['f', 'h0', 'h1'].map(p => p + quiz.item.n).find(k => labels.st.has(k)) ?? null : focusKey(), qv ? 2 : S.labels, dt, off);
   if (quiz.on) quiz.need(faceSeen, hands.some(q => q.active));
   if (recorder.active) { recorder.frame(view.r.domElement, layout.r, labels.cv, S.mirror); const t = Math.floor((performance.now() - recorder.t0) / 1000), x = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); if ($('#recTime').textContent !== x) $('#recTime').textContent = x; }
   $('#hint').textContent = S.region === 'maos' ? 'Mostre as mãos para a câmera.' : S.region === 'cabeca' ? 'Fique de frente para a câmera.' : 'Fique de frente para a câmera. Levante as mãos para ver os ossos delas.';
   $('#hint').hidden = quiz.on || document.body.classList.contains('clean') || faceSeen || hands.some(q => q.active) || !$('#msg').hidden;
 }
+let hinted = false, since = 0; // sugere o Modo leve uma vez, se o celular não estiver dando conta
+function setLight(on) { S.light = on; view?.setLight(on); syncUI(); tell(on ? 'Modo leve ligado: mais fluido, com menos detalhe.' : 'Modo leve desligado: detalhe máximo.'); }
+$('#light').onclick = () => setLight(!S.light);
 let tk = 0;
 function tick(now) { requestAnimationFrame(tick); if (!video) return; if (frozen) { if (shown) render(Math.min(.1, (now - tk) / 1000)); } else { capture(); show(performance.now()); } tk = now; }
 

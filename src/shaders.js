@@ -55,7 +55,11 @@ void main(){
 const NOISE = `
 float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
-float fbm(vec3 p){return ns(p)*.5+ns(p*2.03+7.)*.27+ns(p*4.1+3.)*.15+ns(p*8.3)*.08;}`;
+#ifdef LITE
+float fbm(vec3 p){return ns(p)*.62+ns(p*2.6+7.)*.38;}
+#else
+float fbm(vec3 p){return ns(p)*.5+ns(p*2.03+7.)*.27+ns(p*4.1+3.)*.15+ns(p*8.3)*.08;}
+#endif`;
 
 // corte das camadas: f é a altura com uma ondulação, para a borda ficar irregular
 const CUT = `
@@ -103,6 +107,10 @@ void main(){
     c=mix(vec3(.97,.92,.81),vec3(.80,.68,.50),smoothstep(.25,.85,s)); c=mix(c,vec3(.56,.40,.26),smoothstep(.5,.9,d)*.24); c*=1.-pit*.10;
     c*=.965+.07*h(vec3(float(vPart),3.,7.)); c=mix(vec3(.30,.15,.09),c,smoothstep(.08,.82,vAO)); sp=.16; gl=26.; bump=d*.4+pit*.08;
   } else if(uKind==1){
+#ifdef LITE
+    float s=ns(vO*3.), cr=smoothstep(.02,-.02,vF.y); c=mix(vec3(.80,.69,.50),mix(vec3(.90,.86,.76),vec3(.80,.70,.50),smoothstep(-.5,-.02,vF.y)),cr); c=mix(c,vec3(.66,.69,.71),smoothstep(.12,0.,vFade)*.6);
+    c=mix(vec3(.34,.17,.11),c,smoothstep(.04,.62,vAO)); sp=mix(.14,.8,cr); gl=mix(22.,100.,cr); bump=s*.04;
+#else
     float s=fbm(vO*3.), y=vF.y+(ns(vO*7.)-.5)*.018, cr=smoothstep(.012,-.012,y), tip=vFade, gr=smoothstep(.535,.72,vF.w), rd=smoothstep(.47,.3,vF.w);
     float st=ns(vec3(vF.x*13.,vF.y*1.6,vF.z*13.)), lobe=ns(vec3(vF.x*6.5,vF.y*.8,4.)), px1=length(fwidth(vF.xyz)), fine=smoothstep(.02,.006,px1);
     // coroa: colo amarelado, corpo claro, borda cinza-azulada translúcida com lóbulos, linhas finas de crescimento
@@ -112,13 +120,18 @@ void main(){
     // raiz: cemento opaco, com estrias ao comprido
     float rs=ns(vec3(vF.x*22.,vF.y*2.5,vF.z*22.)), rp=fbm(vO*14.); vec3 k=mix(vec3(.86,.77,.59),vec3(.72,.60,.43),rs*.6+rp*.4); k=mix(k,vec3(.40,.25,.14),gr*.6);
     c=mix(k,e,cr); c*=1.-.18*exp(-y*y*2600.); c=mix(vec3(.34,.17,.11),c,smoothstep(.04,.62,vAO));
-    sp=mix(.14,.85,cr); gl=mix(22.,130.,cr); bump=mix(rs*.35+rp*.2,s*.04+st*.05+sin(vF.y*150.)*.006*fine-gr*.12,cr); }
+    sp=mix(.14,.85,cr); gl=mix(22.,130.,cr); bump=mix(rs*.35+rp*.2,s*.04+st*.05+sin(vF.y*150.)*.006*fine-gr*.12,cr);
+#endif
+  }
   else if(uKind==2){
     float s=ns(vF.xyz*8.)*.55+ns(vF.xyz*19.)*.45, t=smoothstep(.80,1.,abs(vF.w*2.-1.));
     c=mix(vec3(.42,.035,.04),vec3(.90,.28,.20),smoothstep(.12,.92,s)); c*=.86+.26*h(vec3(float(vPart>>1),5.,2.)); // cada músculo com seu tom
     c=mix(c,vec3(.96,.89,.78),t*.75); c=mix(vec3(.16,.01,.02),c,smoothstep(.06,.70,vAO)); sp=.30; gl=38.; bump=s*1.1;
   } else { float s=fbm(vO*2.5), v=smoothstep(.56,.62,ns(vO*3.1))*smoothstep(.70,.62,ns(vO*3.1)); c=mix(vec3(.90,.62,.58),vec3(.80,.46,.44),s); c=mix(c,vec3(.62,.16,.18),v*.18); c=mix(vec3(.42,.10,.11),c,smoothstep(.1,.8,vAO)); sp=.5; gl=48.; bump=s*.2; }
   vec3 dx=dFdx(vO),dy=dFdy(vO); float px=max(length(dx),length(dy)); float k=smoothstep(.12,.03,px);
+  #ifdef LITE
+  k*=.55;
+#endif
   n=normalize(n-vec3(dFdx(bump),dFdy(bump),0.)*k*2.2);
   wrap=mix(wrap,.06,hard); float ao=mix(mix(.10,.035,hard),1.,pow(vAO,mix(1.25,1.7,hard))); ao*=1.-back*.72;
   vec3 l1=normalize(vec3(-.45,.65,.75)), l2=normalize(vec3(.8,.1,.45)), l3=normalize(vec3(0.,-.8,.4));
@@ -170,4 +183,10 @@ export const lensFrag = `in vec2 vUv; uniform sampler2D uV; uniform vec3 uLens; 
 // acumula o raio-X em alta faixa dinâmica e funde como luz (screen) com um brilho suave
 export const compFrag = `in vec2 vUv; uniform sampler2D uX; uniform vec2 uTexel; uniform float uExpo; out vec4 o;
 vec3 b(float l,float r){ vec2 t=uTexel*r; return (textureLod(uX,vUv+t*vec2(1.,.4),l).rgb+textureLod(uX,vUv+t*vec2(-.4,1.),l).rgb+textureLod(uX,vUv+t*vec2(-1.,-.4),l).rgb+textureLod(uX,vUv+t*vec2(.4,-1.),l).rgb)*.25; }
-void main(){ vec3 x=texture(uX,vUv).rgb; x=x+b(2.,4.)*.10+b(3.,9.)*.08+b(5.,30.)*.05; float m=max(x.r,max(x.g,x.b)); x*=uExpo; float k=1.-exp(-m*uExpo); vec3 h=m>1e-4?x/(m*uExpo):vec3(0.); h=mix(h,vec3(1.),smoothstep(.75,1.,k)*.55); o=vec4(h*k,1.); }`;
+void main(){ vec3 x=texture(uX,vUv).rgb;
+#ifdef LITE
+  x+=textureLod(uX,vUv,4.).rgb*.2;
+#else
+  x=x+b(2.,4.)*.10+b(3.,9.)*.08+b(5.,30.)*.05;
+#endif
+  float m=max(x.r,max(x.g,x.b)); x*=uExpo; float k=1.-exp(-m*uExpo); vec3 h=m>1e-4?x/(m*uExpo):vec3(0.); h=mix(h,vec3(1.),smoothstep(.75,1.,k)*.55); o=vec4(h*k,1.); }`;
