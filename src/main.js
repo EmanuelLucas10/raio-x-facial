@@ -5,14 +5,15 @@ import { Labels } from './labels.js';
 import { Recorder } from './gravador.js';
 import { FICHAS } from './fichas.js';
 import { Quiz } from './quiz.js';
+import { detail } from './detalhes.js';
 import { peel, STEPS } from './camadas.js';
 import './style.css';
 
 const $ = s => document.querySelector(s), msg = (t, err) => { $('#msg p').textContent = t; $('#msg').hidden = !t; $('#msg').classList.toggle('err', !!err); $('#retry').hidden = !err; };
 const MODES = {
   raiox: { bone: ['x', .62], tooth: ['x', .7], muscle: ['x', .75], brain: ['x', .8], skin: ['x', .9], eye: ['x', 1], handBone: ['x', 1.15], handMuscle: ['x', 1.5], dark: .45 },
-  ossos: { bone: ['s', 1], tooth: ['s', 1], eye: ['s', 1], handBone: ['s', 1], dark: .82 },
-  musculos: { bone: ['s', 1], tooth: ['s', 1], muscle: ['s', 1], eye: ['s', 1], handBone: ['s', 1], handMuscle: ['s', 1], dark: .82 },
+  ossos: { bone: ['s', 1], tooth: ['s', 1], eye: ['s', 1], handBone: ['s', 1], dark: .92 },
+  musculos: { bone: ['s', 1], tooth: ['s', 1], muscle: ['s', 1], eye: ['s', 1], handBone: ['s', 1], handMuscle: ['s', 1], dark: .92 },
   cerebro: { bone: ['x', .5], tooth: ['x', .6], brain: ['s', 1], eye: ['s', 1], skin: ['x', .8], handBone: ['x', 1.15], dark: .6 },
 };
 const LAYERS = { bone: ['bone', 'handBone'], tooth: ['tooth'], muscle: ['muscle', 'handMuscle'], brain: ['brain'], eye: ['eye'], skin: ['skin'] };
@@ -86,8 +87,8 @@ function buildParts(man) {
 
 async function load() {
   msg('Carregando a anatomia 3D…');
-  const [man, bin] = await Promise.all([fetch('models/anatomia.json?v=3').then(r => r.json()), fetch('models/anatomia.bin?v=3').then(r => r.arrayBuffer())]);
-  view = new View($('#gl'), man, bin); view.onError = t => tell('A placa de vídeo deste aparelho recusou parte do desenho. Detalhe: ' + (t || 'sem descrição'), 20000); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
+  const [man, bin] = await Promise.all([fetch('models/anatomia.json?v=4').then(r => r.json()), fetch('models/anatomia.bin?v=4').then(r => r.arrayBuffer())]);
+  detail(man); view = new View($('#gl'), man, bin); view.onError = t => tell('A placa de vídeo deste aparelho recusou parte do desenho. Detalhe: ' + (t || 'sem descrição'), 20000); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
   hidden = { head: man.parts.map(p => p.name), hand: man.hand.parts.map(p => p.name) };
   msg('Carregando o rastreamento facial…');
   const boot = (kind, order) => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => no(new Error(e.message || 'falha no rastreador')); w.onmessage = ({ data }) => (data.ready ? (console.info(kind, data.ready), ok(w)) : no(new Error(data.error))); w.postMessage({ init: kind, order, base: new URL('.', document.baseURI).href }); });
@@ -180,11 +181,12 @@ function lensStep(dt) {
   lens.nx += (lens.x - lens.nx) * k; lens.ny += (lens.y - lens.ny) * k; lens.nr += (S.lensR - lens.nr) * k; return lensPx();
 }
 function render(dt) {
-  const { w, h, s } = layout(), qv = quiz.view(), pv = qv || S.peel === null ? null : peel(peelNow += Math.abs(S.peel - peelNow) < .002 ? S.peel - peelNow : Math.max(-2 * dt, Math.min(2 * dt, (S.peel - peelNow) * (1 - Math.exp(-dt * 12)))), layerOn, S.power), L = qv?.L ?? pv?.L ?? layersFor(), off = qv ? { head: NONE, hand: NONE, only: quiz.item.n, where: quiz.item.where } : pv ? { ...S.off, seen: pv.seen } : { ...S.off }, ln = lensStep(dt), m = S.mirror ? -1 : 1, to = (x, y) => [w / 2 + x * s * m, h / 2 - y * s];
+  const { w, h, s } = layout(), qv = quiz.view(), pv = qv || S.peel === null ? null : peel(peelNow += Math.abs(S.peel - peelNow) < .002 ? S.peel - peelNow : Math.max(-2 * dt, Math.min(2 * dt, (S.peel - peelNow) * (1 - Math.exp(-dt * 12)))), layerOn, S.power), L = qv?.L ?? pv?.L ?? layersFor(), off = qv ? { head: NONE, hand: NONE, only: quiz.item.n, where: quiz.item.where, at: quiz.item.at } : pv ? { ...S.off, seen: pv.seen } : { ...S.off }, ln = lensStep(dt), m = S.mirror ? -1 : 1, to = (x, y) => [w / 2 + x * s * m, h / 2 - y * s];
   faceA += ((faceSeen ? 1 : 0) - faceA) * (1 - Math.exp(-dt * 12)); hands.forEach(q => { q.alpha += ((q.active ? 1 : 0) - q.alpha) * (1 - Math.exp(-dt * 14)); });
   const hot = hover && labels.hits.find(q => q.k === hover); view.hi.fill(0); view.hiH.fill(0); hot?.ids.forEach(i => { if (i >= 0) view.hi[i] = 1; }); if (hot?.hid !== undefined) view.hiH[hot.hid] = 1;
   if (sel) { if (sel.hid !== undefined) view.hiH[sel.hid] = 1; else if (sel.where === 'head') hidden.head.forEach((x, i) => { if (x === sel.n) view.hi[i] = 1; }); else hidden.hand.forEach((x, i) => { if (x === sel.n || (sel.n === 'Ossos do carpo' && i < 8)) view.hiH[i] = 1; }); }
-  if (qv) { const v = quiz.reveal ? 1 : .8 + .2 * Math.sin(performance.now() / 260), l = quiz.item.where === 'head' ? 'head' : 'hand', a = l === 'head' ? view.hi : view.hiH; hidden[l].forEach((x, i) => { if (x === quiz.item.n) a[i] = v; }); }
+  view.u.uZone.value = qv && quiz.item.zone || 0;
+  if (qv) { const v = quiz.reveal ? 1 : .8 + .2 * Math.sin(performance.now() / 260), l = quiz.item.where === 'head' ? 'head' : 'hand', a = l === 'head' ? view.hi : view.hiH; quiz.item.ids.forEach(i => { a[i] = v; }); view.u.uHiE.value = v; }
   hidden.head.forEach((x, i) => { if (off.head.has(x)) view.hi[i] = -1; }); hidden.hand.forEach((x, i) => { if (off.hand.has(x)) view.hiH[i] = -1; });
   view.vid.uDim.value = qv?.dim ?? pv?.dim ?? S.dim ?? (MODES[S.mode].bone[0] === 'x' ? .86 : 1);
   const vis = hands.filter(q => q.O); view.render(face.T ? face : null, faceA, vis, L, qv?.dark ?? pv?.dark ?? MODES[S.mode].dark, f, pv?.ghost, pv ? pv.mask : null, ln && { x: S.mirror ? layout.r.x + layout.r.w - ln.x : ln.x - layout.r.x, y: layout.r.y + layout.r.h - ln.y, r: ln.r, w: layout.r.w, h: layout.r.h });

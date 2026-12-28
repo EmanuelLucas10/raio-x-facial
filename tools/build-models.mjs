@@ -86,7 +86,10 @@ const brainRe = [
   [/temporal gyrus|fusiform|parahippocampal/, 'Lobo temporal'], [/occipital lobe/, 'Lobo occipital'], [/cerebellum/, 'Cerebelo'], [/pons/, 'Ponte (tronco encefálico)'],
   [/medulla oblongata/, 'Bulbo (tronco encefálico)'], [/midbrain/, 'Mesencéfalo'], [/cingulate/, 'Giro do cíngulo'], [/short gyrus/, 'Ínsula'],
 ];
-const toothName = n => (/incisor/.test(n) ? 'Incisivo' : /canine/.test(n) ? 'Canino' : /premolar/.test(n) ? 'Pré-molar' : 'Molar') + (/upper/.test(n) ? ' superior' : ' inferior');
+const toothName = n => (/central/.test(n) ? 'Incisivo central' : /incisor/.test(n) ? 'Incisivo lateral' : /canine/.test(n) ? 'Canino' : (/second secondary/.test(n) ? 'Segundo ' : 'Primeiro ') + (/premolar/.test(n) ? 'pré-molar' : 'molar')) + (/upper/.test(n) ? ' superior' : ' inferior');
+// parte do comprimento do dente ocupada pela coroa
+const CROWN = { 'Incisivo central superior': .45, 'Incisivo lateral superior': .41, 'Canino superior': .37, 'Primeiro pré-molar superior': .38, 'Segundo pré-molar superior': .38, 'Primeiro molar superior': .38, 'Segundo molar superior': .38,
+  'Incisivo central inferior': .42, 'Incisivo lateral inferior': .4, 'Canino inferior': .41, 'Primeiro pré-molar inferior': .38, 'Segundo pré-molar inferior': .36, 'Primeiro molar inferior': .35, 'Segundo molar inferior': .35 };
 const list = [];
 for (const f of fs.readdirSync(path.join(SRC, 'stl'))) {
   const id = f.slice(0, -4), n = names[id] || ''; let g, label;
@@ -99,7 +102,7 @@ for (const f of fs.readdirSync(path.join(SRC, 'stl'))) {
   else { let m = muscleRe.find(r => r[0].test(n)); if (m) { g = 'muscle'; label = m[1]; } else if ((m = brainRe.find(r => r[0].test(n)))) { g = 'brain'; label = m[1]; } }
   if (g) list.push({ id, n, g, label, file: path.join(SRC, 'stl', f) });
 }
-const RATIO = { bone: .42, tooth: .16, muscle: .085, brain: .1, skin: .14 };
+const RATIO = { bone: .42, tooth: 1, muscle: .085, brain: .1, skin: .14 };
 const simplify = (m, r) => {
   const target = Math.max(300, Math.floor(m.idx.length * r / 3) * 3);
   let [idx] = MeshoptSimplifier.simplify(m.idx, m.pos, 3, target, 1);
@@ -154,6 +157,44 @@ function fibers(p, kind) {
   return o;
 }
 
+/** Vizinhos de cada vértice, para suavizar malhas. */
+function ring(n, idx) { const s = Array.from({ length: n }, () => new Set()); for (let i = 0; i < idx.length; i += 3) for (let k = 0; k < 3; k++) { s[idx[i + k]].add(idx[i + (k + 1) % 3]); s[idx[i + k]].add(idx[i + (k + 2) % 3]); } return s.map(q => [...q]); }
+function smooth(a, R, times, s = 3) { let p = Float32Array.from(a); for (let t = 0; t < times; t++) { const o = p.slice(); R.forEach((r, i) => { if (r.length) for (let k = 0; k < s; k++) { let m = 0; for (const j of r) m += p[j * s + k]; o[i * s + k] = p[i * s + k] * .4 + m / r.length * .6; } }); p = o; } return p; }
+/** Medidas de cada ponto do dente: posição na largura, distância até o colo (coroa < 0 < raiz), posição na espessura, sulcos; e altura de 0 (ponta) a 1 (fim da raiz). */
+function toothInfo(p, arch) {
+  const n = p.pos.length / 3, up = /superior/.test(p.label) ? -1 : 1, c = [0, 0, 0], M = new Float64Array(9); for (let i = 0; i < n * 3; i++) c[i % 3] += p.pos[i] / n;
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) M[a * 3 + b] += (p.pos[i * 3 + a] - c[a]) * (p.pos[i * 3 + b] - c[b]);
+  let v = [0, 1, 0]; for (let k = 0; k < 60; k++) { const w = [0, 1, 2].map(a => M[a * 3] * v[0] + M[a * 3 + 1] * v[1] + M[a * 3 + 2] * v[2]), l = Math.hypot(...w); v = w.map(x => x / l); } if (v[1] * up < 0) v = v.map(x => -x);
+  let f = [c[0] - arch[0], 0, c[2] - arch[2]]; const d = f[0] * v[0] + f[2] * v[2]; f = f.map((x, k) => x - v[k] * d); const fl = Math.hypot(...f); f = f.map(x => x / fl); const m = [v[1] * f[2] - v[2] * f[1], v[2] * f[0] - v[0] * f[2], v[0] * f[1] - v[1] * f[0]];
+  const dot = (i, q) => (p.pos[i * 3] - c[0]) * q[0] + (p.pos[i * 3 + 1] - c[1]) * q[1] + (p.pos[i * 3 + 2] - c[2]) * q[2];
+  let hi = -1e9, lo = 1e9; for (let i = 0; i < n; i++) { const t = dot(i, v); hi = Math.max(hi, t); lo = Math.min(lo, t); }
+  const len = hi - lo, cej = CROWN[p.label] * len, amp = /olar/.test(p.label) ? .03 : .085, sm = smooth(p.pos, ring(n, p.idx), 14), F = new Float32Array(n * 4), H = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = dot(i, m), z = dot(i, f), t = hi - dot(i, v), r = Math.hypot(x, z) + 1e-4; let g = 0; for (let k = 0; k < 3; k++) g += (sm[i * 3 + k] - p.pos[i * 3 + k]) * p.nor[i * 3 + k];
+    F.set([x, t - cej - amp * (z * z - x * x) / (r * r), z, Math.min(1, Math.max(0, .5 + g * 14))], i * 4); H[i] = t / len;
+  }
+  return { F, H, len };
+}
+/** Polpa: a superfície do dente recolhida para o meio da sua espessura, então acompanha cada raiz. */
+function pulpOf(tooth, whole) {
+  const h = simplify(tooth, .5), p = { pos: take(tooth.pos, h.keep), nor: take(tooth.nor, h.keep), idx: h.idx }, info = { H: h.keep.map(i => whole.H[i]) };
+  const n = p.pos.length / 3, P = p.pos, X = p.idx, T = new Float32Array(n), cap = .85;
+  for (let i = 0; i < n; i++) {
+    const d = [0, 1, 2].map(k => -p.nor[i * 3 + k]), o = [0, 1, 2].map(k => P[i * 3 + k] + d[k] * .01); let best = cap;
+    for (let t = 0; t < X.length; t += 3) {
+      const a = X[t] * 3, b = X[t + 1] * 3, c = X[t + 2] * 3; if (Math.abs(P[a] - o[0]) > 1.1 || Math.abs(P[a + 1] - o[1]) > 1.1 || Math.abs(P[a + 2] - o[2]) > 1.1) continue;
+      const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2]; if (Math.abs(det) < 1e-9) continue;
+      const s = [o[0] - P[a], o[1] - P[a + 1], o[2] - P[a + 2]], u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det; if (u < 0 || u > 1) continue;
+      const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det; if (w < 0 || u + w > 1) continue;
+      const r = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det; if (r > .02 && r < best) best = r;
+    }
+    T[i] = best;
+  }
+  const R = ring(n, X), t = smooth(T, R, 10, 1), q = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const keep = .3 - .12 * info.H[i]; for (let k = 0; k < 3; k++) q[i * 3 + k] = P[i * 3 + k] - p.nor[i * 3 + k] * t[i] * .5 * (1 - keep); }
+  const pos = smooth(q, R, 8), nor = normals(pos, X), s = simplify({ pos, idx: X }, .3); return { pos: take(pos, s.keep), nor: take(nor, s.keep), idx: s.idx, H: s.keep.map(i => info.H[i]) };
+}
+
 const bufs = []; let off = 0;
 const put = a => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), r = { o: off, n: a.length }; bufs.push(b); off += b.length; const pad = (4 - off % 4) % 4; if (pad) { bufs.push(Buffer.alloc(pad)); off += pad; } return r; };
 const i16 = (v, s) => Math.max(-32767, Math.min(32767, Math.round(v / s * 32767)));
@@ -170,14 +211,17 @@ const by = g => parts.filter(p => p.g === g), isJaw = p => p.id === 'FMA52748' |
 const hardVox = voxels([...by('bone'), ...by('tooth')], .1), musVox = voxels([...by('muscle'), ...by('bone')], .12), brVox = voxels(by('brain'), .12);
 const flat = ps => { const n = ps.reduce((s, p) => s + p.full.length, 0), o = new Float32Array(n); let k = 0; for (const p of ps) { o.set(p.full, k); k += p.full.length; } return o; };
 const gJaw = new Grid(flat(parts.filter(p => p.id === 'FMA52748')), .4), gCra = new Grid(flat(by('bone').filter(p => !isJaw(p))), .4);
+const upper = { up: [0, 0, 0], low: [0, 0, 0] }; for (const p of by('tooth')) if (/molar/.test(p.n) && !/pre/.test(p.n)) { const a = upper[isJaw(p) ? 'low' : 'up'], n = p.pos.length / 3; for (let i = 0; i < n * 3; i++) a[i % 3] += p.pos[i] / n / 4; }
+const pulps = [];
 for (const g of ['bone', 'tooth', 'muscle', 'brain', 'skin']) {
   const ps = by(g); const nv = ps.reduce((s, p) => s + p.pos.length / 3, 0), ni = ps.reduce((s, p) => s + p.idx.length, 0);
-  const P = new Int16Array(nv * 4), N = new Int8Array(nv * 4), M = new Uint8Array(nv * 4), F = g === 'muscle' ? new Int16Array(nv * 4) : null, I = new Uint32Array(ni);
+  const P = new Int16Array(nv * 4), N = new Int8Array(nv * 4), M = new Uint8Array(nv * 4), F = g === 'muscle' || g === 'tooth' ? new Int16Array(nv * 4) : null, I = new Uint32Array(ni);
   let v = 0, k = 0;
   for (const p of ps) {
     const pid = manifest.parts.length, n = p.pos.length / 3;
     const ao = g === 'skin' ? null : bakeAO(p, g === 'brain' ? brVox : g === 'muscle' ? musVox : hardVox, g === 'bone' || g === 'tooth' ? .1 : .12, 26);
-    const chew = /masseter|temporalis|pterygoid/.test(p.n), fib = F && fibers(p, /orbicularis/.test(p.n) ? 'ring' : / temporalis/.test(p.n) ? 'fan' : '');
+    const chew = /masseter|temporalis|pterygoid/.test(p.n), info = g === 'tooth' ? toothInfo(p, upper[isJaw(p) ? 'low' : 'up']) : null, fib = info ? info.F : F && fibers(p, /orbicularis/.test(p.n) ? 'ring' : / temporalis/.test(p.n) ? 'fan' : '');
+    if (info) pulps.push({ ...pulpOf(p, info), pid, jaw: isJaw(p) ? 1 : 0 });
     const c = [0, 0, 0]; for (let i = 0; i < n * 3; i++) c[i % 3] += p.pos[i] / n;
     for (let i = 0; i < n; i++) {
       const q = p.pos.subarray(i * 3, i * 3 + 3); let jaw = isJaw(p) ? 1 : 0;
@@ -186,7 +230,7 @@ for (const g of ['bone', 'tooth', 'muscle', 'brain', 'skin']) {
       N.set([0, 1, 2].map(a => Math.round(p.nor[i * 3 + a] * 127)).concat(g === 'skin' || (g === 'muscle' && !chew) ? 127 : 0), v * 4);
       let a = ao ? ao[i] : 255;
       if (p.id === 'FMA7163') { const lim = q[2] > 2 ? -9.8 : -9.8 + (2 - q[2]) * .72; a = 255 * Math.min(1, Math.max(0, (q[1] - Math.min(lim, -2.2)) / 1.6)); }
-      M.set([pid, a, 0, 0], v * 4);
+      M.set([pid, a, info ? Math.round(info.H[i] * 255) : a, 0], v * 4);
       if (F) F.set([0, 1, 2].map(z => i16(fib[i * 4 + z], 20)).concat(Math.round(fib[i * 4 + 3] * 32767)), v * 4);
       v++;
     }
@@ -198,6 +242,11 @@ for (const g of ['bone', 'tooth', 'muscle', 'brain', 'skin']) {
   }
   manifest.groups[g] = { P: put(P), N: put(N), M: put(M), F: F && put(F), I: put(I) };
   console.log(g, ps.length, 'peças', ni / 3, 'triângulos', nv, 'vértices');
+}
+{ // polpa e canais dos dentes (mesmo número de peça do dente)
+  const nv = pulps.reduce((s, p) => s + p.pos.length / 3, 0), P = new Int16Array(nv * 4), N = new Int8Array(nv * 4), M = new Uint8Array(nv * 4), I = []; let v = 0;
+  for (const p of pulps) { const n = p.pos.length / 3; for (const x of p.idx) I.push(x + v); for (let i = 0; i < n; i++, v++) { P.set([0, 1, 2].map(k => i16(p.pos[i * 3 + k], 20)).concat(p.jaw * 32767), v * 4); N.set([0, 1, 2].map(k => Math.round(p.nor[i * 3 + k] * 127)).concat(0), v * 4); M.set([p.pid, 255, Math.round(p.H[i] * 255), 0], v * 4); } }
+  manifest.groups.pulp = { P: put(P), N: put(N), M: put(M), F: null, I: put(new Uint32Array(I)) }; console.log('polpa', I.length / 3, 'triângulos', nv, 'vértices');
 }
 // eixo da ATM (côndilos)
 { const j = parts.find(p => p.id === 'FMA52748').full, r = [];

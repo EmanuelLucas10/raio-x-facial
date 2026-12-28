@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as SH from './shaders.js';
 import { CTRL } from './face.js';
-const KIND = { bone: 0, tooth: 1, muscle: 2, brain: 3, skin: 4, handBone: 0, handMuscle: 2 };
+const KIND = { bone: 0, tooth: 1, muscle: 2, brain: 3, skin: 4, pulp: 5, handBone: 0, handMuscle: 2 };
 
 export class View {
   constructor(canvas, man, bin) {
@@ -9,7 +9,7 @@ export class View {
     this.onError = null; this.r.debug.onShaderError = (gl, prog, vs, fs) => { const t = [gl.getProgramInfoLog(prog), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].filter(Boolean).join(' ').trim().slice(0, 160); console.error('desenho recusado', t); this.onError?.(t); };
     this.r.autoClear = false; this.r.setClearColor(0, 0); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.cam = new THREE.Camera();
     this.man = man; const U = v => ({ value: v }), n = CTRL.length;
-    this.u = { uView: U(new THREE.Vector3(1, 1, 1)), uC: U(new Float32Array(n * 4)), uS: U(new Float32Array(n * 3)), uE: U(new Float32Array(n * 3)), uScale: U(new THREE.Vector3(1, 1, 1)), uJaw: U(new THREE.Matrix4()), uModel: U(new THREE.Matrix4()), uT: U(0), uBias: U(0) };
+    this.u = { uView: U(new THREE.Vector3(1, 1, 1)), uC: U(new Float32Array(n * 4)), uS: U(new Float32Array(n * 3)), uE: U(new Float32Array(n * 3)), uScale: U(new THREE.Vector3(1, 1, 1)), uJaw: U(new THREE.Matrix4()), uModel: U(new THREE.Matrix4()), uT: U(0), uZone: U(0), uHiE: U(0), uBias: U(0) };
     this.hi = new Float32Array(160); this.hiH = new Float32Array(160);
     const geo = {}; weights.c = CTRL.flatMap(([i, r]) => [...man.canon.slice(i * 3, i * 3 + 3), 1 / (r * r)]);
     for (const [g, d] of Object.entries(man.groups)) {
@@ -58,7 +58,7 @@ export class View {
       if (mask) { this.maskC.u.uCut.value.set(mask[0], mask[1]); this.draw(this.maskC, dark * faceA); } else if (mask === null) this.draw(this.mask, dark * faceA); r.clearDepth();
     }
     const eye = m => { if (L.eye?.[0] === m) this.eyes.forEach((e, i) => { e[m].u.uGaze.value.fromArray(face.gaze[i]); this.draw(e[m], L.eye[1] * faceA); }); };
-    const head = m => { if (!face || faceA <= .01) return; for (const g of ORDER[m]) for (const q of [L[g], ghost[g]]) if (q?.[0] === m) this.draw(this.pick(g, m, q[2]), q[1] * faceA); eye(m); };
+    const head = m => { if (!face || faceA <= .01) return; for (const g of ORDER[m]) for (const q of [L[g === 'pulp' ? 'tooth' : g], ghost[g === 'pulp' ? 'tooth' : g]]) if (q?.[0] === m) this.draw(this.pick(g, m, q[2]), q[1] * faceA); eye(m); };
     const hand = m => { for (const h of hands) { if (h.alpha < .01) continue; if (m === 's') r.clearDepth(); for (const g of ['handMuscle', 'handBone']) if (L[g]?.[0] === m) { const q = this.pick(g, m, L[g][2]); q.u.uB.value = h.mats; this.draw(q, L[g][1] * h.alpha); } } };
     head('s'); hand('s');
     // raio-X do rosto e das mãos num único acúmulo HDR
@@ -67,7 +67,7 @@ export class View {
   }
 }
 // sólidos: o que fica na frente primeiro, para a placa descartar o que está escondido
-const ORDER = { s: ['muscle', 'tooth', 'bone', 'brain', 'skin'], x: ['brain', 'bone', 'tooth', 'muscle', 'skin'] };
+const ORDER = { s: ['muscle', 'tooth', 'bone', 'brain', 'skin'], x: ['brain', 'bone', 'pulp', 'tooth', 'muscle', 'skin'] };
 
 /** Para cada vértice, os 12 pontos de controle mais influentes e seus pesos. */
 function weights(G) {
