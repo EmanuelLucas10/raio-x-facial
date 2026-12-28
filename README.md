@@ -1,6 +1,6 @@
 # Raio-X Facial
 
-Veja em tempo real, pela câmera, os ossos, músculos, dentes e o cérebro por dentro do seu rosto, e também os ossos e músculos das mãos.
+Veja em tempo real, pela câmera, os ossos, músculos, dentes e o cérebro por dentro do seu rosto, e também os ossos e músculos das mãos, dos antebraços e dos braços.
 
 **Abrir o app:** https://emanuellucas10.github.io/raio-x-facial/
 

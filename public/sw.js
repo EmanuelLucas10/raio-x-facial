@@ -1,5 +1,6 @@
-// Permite instalar o app e usá-lo sem internet. Ao trocar os modelos 3D ou o rastreador, mude o número da versão.
-const CACHE = 'raiox-1', BIG = ['models/anatomia.json', 'models/anatomia.bin', 'mediapipe/face_landmarker.task', 'mediapipe/hand_landmarker.task', 'mediapipe/wasm/vision_wasm_module_internal.js', 'mediapipe/wasm/vision_wasm_module_internal.wasm'];
+// Permite instalar o app e usá-lo sem internet. Ao trocar os modelos 3D ou o rastreador, mude o número da versão;
+// nos modelos, mude também o ?v= (aqui e em src/main.js), para quem já tem o app não misturar versões.
+const CACHE = 'raiox-2', BIG = ['models/anatomia.json?v=2', 'models/anatomia.bin?v=2', 'mediapipe/face_landmarker.task', 'mediapipe/hand_landmarker.task', 'mediapipe/pose_landmarker_lite.task', 'mediapipe/wasm/vision_wasm_module_internal.js', 'mediapipe/wasm/vision_wasm_module_internal.wasm'];
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('raiox-') && k !== CACHE) await caches.delete(k); await self.clients.claim(); })()));
 // depois que o app abre, guarda tudo o que ele usa

@@ -36,21 +36,36 @@ export class Labels {
       let side = hx < W / 2 ? 'L' : 'R'; const need = fs * 11; if (side === 'L' && a < need) side = 'R'; else if (side === 'R' && W - b < need) side = 'L';
       const col = side === 'L' ? a - 34 : b + 34, F = ['polegar', 'indicador', 'médio', 'anelar', 'mínimo'];
       const add = (n, idx, g = 'handBone') => { if (off.only && (n !== off.only || off.where !== 'hand')) return; if (off.seen && !off.seen(g, -this.man.hand.parts[idx].c[1] / 10)) return; if (!L[g] || off.hand.has(this.man.hand.parts[idx].name)) return; const q = h.point(this.man.hand.parts[idx].bone ?? idx, this.man.hand.parts[idx].c, focal), s = to(q[0], q[1]); if (off.inside && !off.inside(s[0], s[1])) return; items.push({ k: 'h' + hi + n, n, g, ids: [], hid: idx, side, ax: s[0], ay: s[1], col, a: h.alpha, grp: 'h' + hi }); };
+      const parts = this.man.hand.parts;
       add('Falange distal', 23); add('Falange média', 19); add('Falange proximal', 16); add('Metacarpo', 10); add('Falange distal do polegar', 22); add('Falange proximal do polegar', 13); add('Metacarpo do polegar', 8);
       if (off.only || (big && density > 1)) (off.only ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 4, 5, 6, 7]).forEach(i => add(this.man.hand.parts[i].name, i)); else { const c = [6, 0, 1, 2, 4, 5, 7, 3].find(i => !off.hand.has(this.man.hand.parts[i].name)); if (c !== undefined) add('Ossos do carpo', c); }
-      if (L.handMuscle && density > 1) this.man.hand.parts.forEach((p, i) => { if (p.g === 'handMuscle' && !items.some(t => t.k === 'h' + hi + p.name)) { p.bone = /polegar/.test(p.name) ? 8 : /mínimo/.test(p.name) ? 12 : 10; add(p.name, i, 'handMuscle'); } });
+      if (L.handMuscle && density > 1) this.man.hand.parts.forEach((p, i) => { if (p.g === 'handMuscle' && !p.arm && !items.some(t => t.k === 'h' + hi + p.name)) { p.bone = /polegar/.test(p.name) ? 8 : /mínimo/.test(p.name) ? 12 : 10; add(p.name, i, 'handMuscle'); } });
+      // braço: coluna própria, ao lado do cotovelo
+      if (h.armA < .3) return; const at = parts.map((p, i) => ({ p, i })).filter(({ p }) => p.arm && L[p.g] && !off.hand.has(p.name) && (off.only ? p.name === off.only && off.where === 'hand' : p.g === 'handBone' || density > 1 || ARM.has(p.name)) && (!off.seen || off.seen(p.g, -p.c[1] / 10)));
+      const pt = at.map(({ p, i }) => { const q = h.point(p.bone, p.c, focal), s = to(q[0], q[1]); return { p, i, x: s[0], y: s[1] }; }).filter(q => q.x > 4 && q.x < W - 4 && q.y > 4 && q.y < H - 4 && (!off.inside || off.inside(q.x, q.y))); if (!pt.length) return;
+      const l = Math.min(...pt.map(q => q.x)), r = Math.max(...pt.map(q => q.x)), wide = fs * 14; let s2 = (l + r) / 2 < W / 2 ? 'L' : 'R'; if (s2 === 'L' && l < wide) s2 = 'R'; else if (s2 === 'R' && W - r < wide) s2 = 'L';
+      for (const q of pt) if (!items.some(t => t.k === 'h' + hi + q.p.name)) items.push({ k: 'h' + hi + q.p.name, n: q.p.name, g: q.p.g, ids: [], hid: q.i, side: s2, ax: q.x, ay: q.y, col: s2 === 'L' ? l - 34 : r + 34, a: h.alpha * h.armA, grp: 'k' + hi, by: s2 === side ? 'h' + hi : null });
     });
     // distribui verticalmente sem sobreposição
     const gap = fs * 1.42, groups = {}; items.forEach(t => (groups[t.grp] ??= []).push(t));
+    // nomes do braço ao lado dos da mão: abaixo deles, em uma segunda coluna ou, sem espaço, só os principais
+    for (const [k, v] of Object.entries(groups)) {
+      const up = groups[v[0].by], dir = v[0].side === 'L' ? -1 : 1; if (!up || Math.abs(up[0].col - v[0].col) > fs * 13) continue;
+      const wide = l => Math.max(...l.map(t => (g.font = `650 ${fs}px "Segoe UI Variable Text","Segoe UI",sans-serif`, this.w['m' + fs + t.n] ??= g.measureText(t.n).width))), x = up[0].col + dir * (wide(up) + 44);
+      if (up.length + v.length > 12 && (dir > 0 ? x + wide(v) < W - 8 : x - wide(v) > 8)) { v.forEach(t => { t.col = x; }); continue; }
+      if ((up.length + v.length + 1) * gap > H - 40) groups[k] = v.filter(t => t.g === 'handBone' || ARM.has(t.n)); if (!groups[k].length) { delete groups[k]; continue; }
+      groups[k].after = up;
+    }
+    const shown = new Set(Object.values(groups).flat());
     for (const a of Object.values(groups)) {
       a.sort((p, q) => p.ay - q.ay); const step = Math.min(gap, (H - 24) / a.length); let bl = [];
       a.forEach(t => { bl.push({ y: t.ay, n: 1, it: [t] }); while (bl.length > 1) { const q = bl[bl.length - 1], p = bl[bl.length - 2]; if (p.y + (p.n + q.n) * step / 2 <= q.y) break; bl.pop(); p.y = (p.y * p.n + q.y * q.n) / (p.n + q.n); p.n += q.n; p.it.push(...q.it); } });
-      let lo = 12; for (const b of bl) { let y = b.y - (b.n - 1) * step / 2; y = Math.max(y, lo); for (const t of b.it) { t.ty = y; y += step; } lo = y; }
+      let lo = a.after ? Math.max(12, Math.min(a.after.at(-1).ty + gap * 1.2, H - 14 - (a.length - 1) * step)) : 12; for (const b of bl) { let y = b.y - (b.n - 1) * step / 2; y = Math.max(y, lo); for (const t of b.it) { t.ty = y; y += step; } lo = y; }
       const over = Math.max(0, a[a.length - 1].ty - (H - 14)); if (over) { let hi = H - 14; for (let i = a.length - 1; i >= 0; i--) { a[i].ty = Math.min(a[i].ty, hi); hi = a[i].ty - step; } }
     }
     const e = 1 - Math.exp(-dt * 16); g.textBaseline = 'middle'; g.lineJoin = 'round';
     for (const t of items) {
-      seen.add(t.k); let s = this.st.get(t.k); if (!s) { s = { x: t.col, y: t.ty, a: 0, side: t.side }; this.st.set(t.k, s); } if (s.side !== t.side) { s.side = t.side; s.x = t.col; s.a = 0; }
+      if (!shown.has(t)) continue; seen.add(t.k); let s = this.st.get(t.k); if (!s) { s = { x: t.col, y: t.ty, a: 0, side: t.side }; this.st.set(t.k, s); } if (s.side !== t.side) { s.side = t.side; s.x = t.col; s.a = 0; }
       s.x += (t.col - s.x) * e; s.y += (t.ty - s.y) * e; s.a += (t.a - s.a) * e;
       const L0 = t.side === 'L', hot = hover === t.k, soft = t.g === 'muscle' || t.g === 'brain' || t.g === 'handMuscle', dir = L0 ? 1 : -1;
       g.globalAlpha = s.a * (hover && !hot ? .35 : 1); g.font = `${soft ? 500 : 650} ${fs}px "Segoe UI Variable Text","Segoe UI",sans-serif`; const w = this.w[g.font + t.n] ??= g.measureText(t.n).width;
@@ -69,6 +84,7 @@ export class Labels {
   }
   hit(x, y) { return this.hits.find(h => x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1) ?? this.hits.map(h => [Math.hypot(h.ax - x, h.ay - y), h]).filter(a => a[0] < 14).sort((a, b) => a[0] - b[0])[0]?.[1]; }
 }
+const ARM = new Set(['Bíceps braquial', 'Tríceps braquial', 'Braquial', 'Braquiorradial', 'Flexor radial do carpo', 'Flexor ulnar do carpo', 'Extensor dos dedos', 'Pronador redondo']);
 const MAIN = new Set(['Osso frontal', 'Osso parietal', 'Osso temporal', 'Zigomático (maçã do rosto)', 'Osso nasal', 'Cartilagem nasal', 'Maxila', 'Mandíbula', 'Osso esfenoide', 'Osso occipital', 'Incisivo superior', 'Canino superior', 'Molar inferior', 'Masseter', 'Temporal (músculo)', 'Músculo frontal', 'Orbicular do olho', 'Orbicular da boca', 'Zigomático maior', 'Bucinador', 'Mentual', 'Abaixador do ângulo da boca', 'Lobo frontal', 'Lobo parietal', 'Lobo temporal', 'Cerebelo', 'Ponte (tronco encefálico)']);
 // estruturas internas: só recebem nome quando o osso está translúcido
 const INNER = new Set(['Osso occipital', 'Osso esfenoide', 'Osso etmoide', 'Osso palatino', 'Vômer', 'Concha nasal inferior', 'Pterigóideo']);

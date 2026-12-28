@@ -12,7 +12,7 @@ const VIEWS = {
 };
 const VIEW = { bone: 'osso', tooth: 'osso', muscle: 'musculo', brain: 'cerebro', handBone: 'osso', handMuscle: 'musculoX' };
 const DEEP = new Set(['Osso occipital', 'Osso esfenoide', 'Osso etmoide', 'Osso palatino', 'Osso lacrimal', 'Vômer', 'Concha nasal inferior', 'Pterigóideo', 'Levantador do ângulo da boca', 'Mesencéfalo', 'Bulbo (tronco encefálico)', 'Ponte (tronco encefálico)', 'Giro do cíngulo', 'Nervo óptico', 'Cerebelo', 'Lobo occipital', 'Lobo parietal', 'Abaixador do septo nasal', 'Corrugador do supercílio', 'Bucinador', 'Molar superior', 'Molar inferior', 'Pré-molar superior', 'Pré-molar inferior']);
-const EASY = new Set(['Osso frontal', 'Osso parietal', 'Osso temporal', 'Mandíbula', 'Maxila', 'Zigomático (maçã do rosto)', 'Osso nasal', 'Cartilagem nasal', 'Incisivo superior', 'Incisivo inferior', 'Canino superior', 'Canino inferior', 'Molar superior', 'Molar inferior', 'Músculo frontal', 'Temporal (músculo)', 'Masseter', 'Orbicular do olho', 'Orbicular da boca', 'Zigomático maior', 'Bucinador', 'Mentual', 'Lobo frontal', 'Lobo parietal', 'Lobo temporal', 'Lobo occipital', 'Cerebelo', 'Metacarpo', 'Falange proximal', 'Falange média', 'Falange distal']);
+const EASY = new Set(['Osso frontal', 'Osso parietal', 'Osso temporal', 'Mandíbula', 'Maxila', 'Zigomático (maçã do rosto)', 'Osso nasal', 'Cartilagem nasal', 'Incisivo superior', 'Incisivo inferior', 'Canino superior', 'Canino inferior', 'Molar superior', 'Molar inferior', 'Músculo frontal', 'Temporal (músculo)', 'Masseter', 'Orbicular do olho', 'Orbicular da boca', 'Zigomático maior', 'Bucinador', 'Mentual', 'Lobo frontal', 'Lobo parietal', 'Lobo temporal', 'Lobo occipital', 'Cerebelo', 'Metacarpo', 'Falange proximal', 'Falange média', 'Falange distal', 'Rádio', 'Ulna', 'Úmero', 'Bíceps braquial', 'Tríceps braquial', 'Braquiorradial', 'Braquial']);
 const SKIP = new Set(['Ínsula']); // a divisão do modelo não corresponde bem à anatomia real
 const GROUP = { bone: ['bone', 'handBone'], tooth: ['tooth'], muscle: ['muscle', 'handMuscle'], brain: ['brain'] };
 const KIND = { bone: 'este osso', tooth: 'este dente', muscle: 'este músculo', brain: 'esta parte do cérebro', handBone: 'este osso', handMuscle: 'este músculo' };
@@ -28,13 +28,15 @@ export class Quiz {
   }
   setParts(man) {
     const seen = new Set(); this.items = [];
-    for (const [where, l] of [['head', man.parts], ['hand', man.hand.parts]]) for (const p of l) { const k = where + p.name; if (seen.has(k) || !VIEW[p.g] || SKIP.has(p.name)) continue; seen.add(k); this.items.push({ n: p.name, g: p.g, where }); }
+    for (const [where, l] of [['head', man.parts], ['hand', man.hand.parts]]) for (const p of l) { const k = where + p.name; if (seen.has(k) || !VIEW[p.g] || SKIP.has(p.name)) continue; seen.add(k); this.items.push({ n: p.name, g: p.g, where, arm: !!p.arm }); }
   }
   get on() { return !!this.phase; }
+  /** Músculo do braço: aparece sozinho sobre os ossos, porque são muitos e se cobrem. */
+  get solo() { return !!this.item?.arm && this.item.g === 'handMuscle'; }
   /** O que desenhar agora; null = visão normal do app. */
-  view() { return this.item && VIEWS[DEEP.has(this.item.n) ? VIEW[this.item.g].replace(/X?$/, 'X') : VIEW[this.item.g]]; }
+  view() { return this.item && VIEWS[this.solo ? 'musculo' : DEEP.has(this.item.n) ? VIEW[this.item.g].replace(/X?$/, 'X') : VIEW[this.item.g]]; }
   get reveal() { return this.phase === 'answer' || this.phase === 'end'; }
-  pool(c = this.cfg) { return this.items.filter(q => (c.region === 'ambos' || (c.region === 'maos') === (q.where === 'hand')) && (c.cat === 'tudo' || GROUP[c.cat].includes(q.g)) && (c.level === 'dificil' || EASY.has(q.n))); }
+  pool(c = this.cfg) { return this.items.filter(q => (c.region === 'ambos' || (c.region === 'maos') === (q.where === 'hand')) && (this.arm !== false || !q.arm) && (c.cat === 'tudo' || GROUP[c.cat].includes(q.g)) && (c.level === 'dificil' || EASY.has(q.n))); }
   key() { return Object.values(this.cfg).join('-'); }
   save() { try { localStorage.setItem('raiox-quiz', JSON.stringify({ cfg: this.cfg, best: this.best })); } catch { /* navegação privada */ } }
   open(region) { if (region) this.cfg.region = region; this.phase = 'setup'; this.item = null; this.draw(); }
@@ -42,11 +44,11 @@ export class Quiz {
   start() {
     const p = shuffle(this.pool()); if (!p.length) return;
     // as perguntas da mão ficam juntas no fim, para não levantar e abaixar o braço toda hora
-    this.list = p.slice(0, ROUND).sort((a, b) => (a.where === 'hand') - (b.where === 'hand')); this.i = 0; this.score = 0; this.streak = 0; this.top = 0; this.wrong = []; this.ask();
+    this.list = p.slice(0, ROUND).sort((a, b) => (a.where === 'hand') - (b.where === 'hand') || a.arm - b.arm); this.i = 0; this.score = 0; this.streak = 0; this.top = 0; this.wrong = []; this.ask();
   }
   ask() {
     const q = this.item = this.list[this.i]; this.phase = 'ask'; this.picked = null;
-    const same = this.items.filter(x => x.where === q.where && x.g === q.g && x.n !== q.n), easy = same.filter(x => EASY.has(x.n));
+    const same = this.items.filter(x => x.where === q.where && x.arm === q.arm && x.g === q.g && x.n !== q.n), easy = same.filter(x => EASY.has(x.n));
     this.options = shuffle([q, ...shuffle(this.cfg.level === 'facil' && easy.length >= 5 ? easy : same).slice(0, 3)]).map(x => x.n); this.draw();
   }
   answer(n) {
@@ -65,7 +67,7 @@ export class Quiz {
     return !['g', 'f'].includes(e.key.toLowerCase());
   }
   /** Avisa quando a parte perguntada não está na imagem. */
-  need(face, hand) { const t = !this.item ? '' : this.item.where === 'hand' ? (hand ? '' : 'Levante a mão para ver a parte acesa.') : face ? '' : 'Fique de frente para a câmera para ver a parte acesa.', d = this.root.querySelector('.need'); if (d && d.textContent !== t) d.textContent = t; }
+  need(face, hand, arm) { const t = !this.item ? '' : this.item.where === 'hand' ? (!hand ? 'Levante a mão para ver a parte acesa.' : this.item.arm && !arm ? 'Afaste-se um pouco, com a mão e o cotovelo na imagem, para ver a parte acesa.' : '') : face ? '' : 'Fique de frente para a câmera para ver a parte acesa.', d = this.root.querySelector('.need'); if (d && d.textContent !== t) d.textContent = t; }
   draw() {
     const top = t => el('header', {}, el('strong', { textContent: t }), el('button', { textContent: '✕', ariaLabel: 'Sair do quiz', title: 'Esc', onclick: () => this.close() })), out = []; let focus = null;
     const go = t => (focus = el('button', { className: 'go', textContent: t }));

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as SH from './shaders.js';
 import { CTRL } from './face.js';
-const KIND = { bone: 0, tooth: 1, muscle: 2, brain: 3, skin: 4, handBone: 0, handMuscle: 2 };
+const KIND = { bone: 0, tooth: 1, muscle: 2, brain: 3, skin: 4, handBone: 0, handMuscle: 2, armBone: 0, armMuscle: 2 }, LIMB = g => /^(hand|arm)/.test(g);
 
 export class View {
   constructor(canvas, man, bin) {
@@ -15,7 +15,7 @@ export class View {
     for (const [g, d] of Object.entries(man.groups)) {
       const G = new THREE.BufferGeometry(), at = (k, T, norm) => d[k] && G.setAttribute('a' + k, new THREE.BufferAttribute(new T(bin, d[k].o, d[k].n), 4, norm));
       at('P', Int16Array, true); at('N', Int8Array, true); at('M', Uint8Array, true); at('F', Int16Array, true); at('X', Uint8Array, false); at('W', Uint8Array, true);
-      if (!g.startsWith('hand')) weights(G);
+      if (!LIMB(g)) weights(G);
       G.setIndex(new THREE.BufferAttribute(new Uint32Array(bin, d.I.o, d.I.n), 1)); geo[g] = G;
     }
     const mat = (vs, fs, uni, solid, extra) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...uni }, side: THREE.DoubleSide, transparent: true,
@@ -29,7 +29,7 @@ export class View {
     this.comp = scene(tri, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SH.bgVert, fragmentShader: SH.compFrag, uniforms: { uX: U(this.rt.texture), uTexel: U(new THREE.Vector2()), uExpo: U(1) }, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor }));
     this.S = {};
     for (const g of Object.keys(geo)) {
-      const hand = g.startsWith('hand'), vs = hand ? SH.handVert : SH.headVert, uni = () => ({ uKind: U(KIND[g]), uGain: U(1), uHi: U(hand ? this.hiH : this.hi), ...(hand ? { uB: U(new Float32Array(27 * 16)) } : {}) });
+      const hand = LIMB(g), vs = hand ? SH.handVert : SH.headVert, uni = () => ({ uKind: U(KIND[g]), uGain: U(1), uHi: U(hand ? this.hiH : this.hi), ...(hand ? { uB: U(new Float32Array(30 * 16)) } : {}) });
       const c = () => ({ ...uni(), uCut: U(new THREE.Vector2()), uDir: U(hand ? -1 : 1) }), D = { defines: { CUT: 1 } };
       this.S[g] = { x: scene(geo[g], mat(vs, SH.xrayFrag, uni(), false)), s: scene(geo[g], mat(vs, SH.solidFrag, uni(), true)), xc: scene(geo[g], mat(vs, SH.xrayFrag, c(), false, D)), sc: scene(geo[g], mat(vs, SH.solidFrag, c(), true, D)) };
     }
@@ -59,7 +59,7 @@ export class View {
     }
     const eye = m => { if (L.eye?.[0] === m) this.eyes.forEach((e, i) => { e[m].u.uGaze.value.fromArray(face.gaze[i]); this.draw(e[m], L.eye[1] * faceA); }); };
     const head = m => { if (!face || faceA <= .01) return; for (const g of ORDER[m]) for (const q of [L[g], ghost[g]]) if (q?.[0] === m) this.draw(this.pick(g, m, q[2]), q[1] * faceA); eye(m); };
-    const hand = m => { for (const h of hands) { if (h.alpha < .01) continue; if (m === 's') r.clearDepth(); for (const g of ['handMuscle', 'handBone']) if (L[g]?.[0] === m) { const q = this.pick(g, m, L[g][2]); q.u.uB.value = h.mats; this.draw(q, L[g][1] * h.alpha); } } };
+    const hand = m => { for (const h of hands) { if (h.alpha < .01) continue; if (m === 's') r.clearDepth(); for (const g of ['handMuscle', 'handBone']) if (L[g]?.[0] === m) for (const [k, a] of [[g, 1], [g.replace('hand', 'arm'), h.armA]]) { if (a < .01) continue; const q = this.pick(k, m, L[g][2]); q.u.uB.value = h.mats; this.draw(q, L[g][1] * h.alpha * a * (k === 'armMuscle' && m === 'x' ? .4 : 1)); } } }; // no braço são muitos músculos sobrepostos: translúcidos mais suaves
     head('s'); hand('s');
     // raio-X do rosto e das mãos num único acúmulo HDR
     r.setRenderTarget(this.rt); r.clear(); this.drew = false; head('x'); hand('x'); r.setRenderTarget(null); if (this.drew) r.render(this.comp, this.cam);

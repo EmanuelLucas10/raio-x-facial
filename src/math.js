@@ -40,6 +40,27 @@ export function similarity(src, dst, w) {
   const s = num / va, ra = mul(R, a);
   return { R, s, t: [b[0] - s * ra[0], b[1] - s * ra[1], b[2] - s * ra[2]] };
 }
+/** Refina giro, escala e posição para os pontos caírem sobre a imagem (x, y com perspectiva).
+ *  turn = false mantém o giro e ajusta só escala e posição. */
+export function project6(T, src, dst, w, f, turn) {
+  let R = T.R, s = T.s; const t = T.t.slice(), n = turn ? 6 : 3, o = 6 - n;
+  for (let it = 0; it < 5; it++) {
+    const A = Array.from({ length: n }, () => new Float64Array(n + 1));
+    for (let k = 0; k < src.length; k++) {
+      const p = mul(R, src[k]).map(v => v * s), x = p[0] + t[0], y = p[1] + t[1], g = f / (f - p[2] - t[2]), e = [dst[k][0] - x * g, dst[k][1] - y * g], h = w[k] / (1 + (Math.hypot(e[0], e[1]) / s / .4) ** 2);
+      const D = [[0, -p[2], p[1]], [p[2], 0, -p[0]], [-p[1], p[0], 0], p, [1, 0, 0], [0, 1, 0]];
+      for (let a = 0; a < 2; a++) { const q = a ? y : x, J = D.slice(o).map(d => g * d[a] + q * g * g / f * d[2]); for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) A[i][j] += h * J[i] * J[j]; A[i][n] += h * J[i] * e[a]; } }
+    }
+    for (let i = 0; i < n; i++) { A[i][i] = A[i][i] * 1.001 + 1e-9; for (let r = i + 1; r < n; r++) { const m = A[r][i] / A[i][i]; for (let c = i; c <= n; c++) A[r][c] -= m * A[i][c]; } }
+    const x = new Float64Array(n); for (let i = n - 1; i >= 0; i--) { let v = A[i][n]; for (let j = i + 1; j < n; j++) v -= A[i][j] * x[j]; x[i] = v / A[i][i]; }
+    if (turn) {
+      const a = Math.hypot(x[0], x[1], x[2]) || 1e-9, m = Math.min(a, .3), [u, v, z] = [x[0] / a, x[1] / a, x[2] / a], c = Math.cos(m), q = Math.sin(m), k = 1 - c;
+      R = mm([c + u * u * k, u * v * k - z * q, u * z * k + v * q, v * u * k + z * q, c + v * v * k, v * z * k - u * q, z * u * k - v * q, z * v * k + u * q, c + z * z * k], R);
+    }
+    s *= Math.exp(Math.max(-.3, Math.min(.3, x[3 - o]))); t[0] += x[4 - o]; t[1] += x[5 - o];
+  }
+  return { R, s, t };
+}
 export const mul = (R, v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
 export const mulT = (R, v) => [R[0] * v[0] + R[3] * v[1] + R[6] * v[2], R[1] * v[0] + R[4] * v[1] + R[7] * v[2], R[2] * v[0] + R[5] * v[1] + R[8] * v[2]];
 export const mm = (A, B) => { const o = Array(9); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 3 + c] = A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c]; return o; };
