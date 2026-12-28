@@ -29,11 +29,11 @@ void main(){
 export const handVert = `
 in vec4 aP; in vec4 aN; in vec4 aM; in vec4 aF; in vec4 aX; in vec4 aW;
 out vec3 vN; out vec3 vO; out float vAO; out vec4 vF; flat out int vPart; out float vFade;
-uniform mat4 uB[30]; ${HI}
+uniform mat4 uB[27]; ${HI}
 ${PROJ}
 void main(){
   vPart=int(aM.x*255.+.5); if(hiAt(vPart)<-.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
-  vec3 p=aP.xyz*600.; mat4 m=uB[int(aX.x+.5)]*aW.x;
+  vec3 p=aP.xyz*200.; mat4 m=uB[int(aX.x+.5)]*aW.x;
   if(aW.y>0.) m+=uB[int(aX.y+.5)]*aW.y+uB[int(aX.z+.5)]*aW.z+uB[int(aX.w+.5)]*aW.w;
   vN=normalize(mat3(m)*aN.xyz); vO=p*.1; vAO=aM.y; vF=vec4(aF.xyz*20.,aF.w); vPart=int(aM.x*255.+.5); vFade=1.;
   gl_Position=proj((m*vec4(p,1.)).xyz);

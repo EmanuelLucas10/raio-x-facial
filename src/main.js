@@ -17,14 +17,14 @@ const MODES = {
 };
 const LAYERS = { bone: ['bone', 'handBone'], tooth: ['tooth'], muscle: ['muscle', 'handMuscle'], brain: ['brain'], eye: ['eye'], skin: ['skin'] };
 const EXTRA = { muscle: 1, brain: 1, skin: .9, eye: 1, bone: 1, tooth: 1, handBone: 1, handMuscle: 1 };
-const S = { mode: 'raiox', layers: {}, labels: 1, power: 1, mirror: true, region: 'ambos', peel: null, lens: false, lensR: .27, arm: true, off: { head: new Set(), hand: new Set() } };
+const S = { mode: 'raiox', layers: {}, labels: 1, power: 1, mirror: true, region: 'ambos', peel: null, lens: false, lensR: .27, off: { head: new Set(), hand: new Set() } };
 const quiz = new Quiz($('#quiz'), () => quizChange()), NONE = new Set();
 const REGION = () => (quiz.on ? quiz.cfg.region : S.region), HEAD = () => REGION() !== 'maos', HANDS = () => REGION() !== 'cabeca';
 try { // lembra as escolhas da última vez
   const o = JSON.parse(localStorage.getItem('raiox') || '{}'); if (MODES[o.mode]) S.mode = o.mode; if (['ambos', 'cabeca', 'maos'].includes(o.region)) S.region = o.region;
-  if (o.layers && typeof o.layers === 'object') S.layers = o.layers; if ([0, 1, 2].includes(o.labels)) S.labels = o.labels; if (typeof o.peel === 'number' && o.peel >= 0 && o.peel <= 3) S.peel = o.peel; S.lens = o.lens === true; S.arm = o.arm !== false; if (o.lensR >= .1 && o.lensR <= .6) S.lensR = o.lensR; if (typeof o.mirror === 'boolean') S.mirror = o.mirror; S.off = { head: new Set(o.head), hand: new Set(o.hand) };
+  if (o.layers && typeof o.layers === 'object') S.layers = o.layers; if ([0, 1, 2].includes(o.labels)) S.labels = o.labels; if (typeof o.peel === 'number' && o.peel >= 0 && o.peel <= 3) S.peel = o.peel; S.lens = o.lens === true; if (o.lensR >= .1 && o.lensR <= .6) S.lensR = o.lensR; if (typeof o.mirror === 'boolean') S.mirror = o.mirror; S.off = { head: new Set(o.head), hand: new Set(o.hand) };
 } catch { /* sem preferências salvas */ }
-const save = () => { try { localStorage.setItem('raiox', JSON.stringify({ mode: S.mode, region: S.region, peel: S.peel, lens: S.lens, lensR: S.lensR, arm: S.arm, layers: S.layers, labels: S.labels, mirror: S.mirror, head: [...S.off.head], hand: [...S.off.hand] })); } catch { /* navegação privada */ } };
+const save = () => { try { localStorage.setItem('raiox', JSON.stringify({ mode: S.mode, region: S.region, peel: S.peel, lens: S.lens, lensR: S.lensR, layers: S.layers, labels: S.labels, mirror: S.mirror, head: [...S.off.head], hand: [...S.off.hand] })); } catch { /* navegação privada */ } };
 let view, labels, face, hands, video, stream, f = 1, W0 = 0, H0 = 0, hover = null, frozen = false, hidden = { head: [], hand: [] };
 
 function layersFor() {
@@ -49,7 +49,6 @@ function syncUI() {
   document.querySelectorAll('#parts input[data-name]').forEach(i => { i.checked = layerOn(i.dataset.cat) && !S.off[i.dataset.where].has(i.dataset.name); });
   press('[data-layer]', b => { const l = [...document.querySelectorAll(`#parts input[data-cat=${b.dataset.layer}]`)]; return layerOn(b.dataset.layer) && (!l.length || l.some(i => i.checked)); });
   document.querySelectorAll('#parts input[data-group]').forEach(i => { const l = [...i.closest('details').querySelectorAll('input[data-name]')], n = l.filter(x => x.checked).length; i.checked = n > 0; i.indeterminate = n > 0 && n < l.length; i.closest('summary').querySelector('span').textContent = n + ' de ' + l.length; });
-  $('#armBtn').setAttribute('aria-pressed', S.arm); $('#armBtn').disabled = !HANDS(); quiz.arm = S.arm;
   $('#lensBtn').setAttribute('aria-pressed', S.lens); $('#lensSize').hidden = !S.lens; $('#lensR').value = S.lensR * 100;
   document.querySelectorAll('#parts section').forEach(e => { e.hidden = e.dataset.where === 'head' ? !HEAD() : !HANDS(); });
   save();
@@ -59,7 +58,7 @@ let sel = null; // parte com a ficha aberta: { n, where, k (rótulo), hid }
 function openCard(n, where, g, k, hid) {
   const f = FICHAS[n]; if (!f) return; const cat = { handBone: 'bone', handMuscle: 'muscle' }[g] ?? g;
   sel = { n, where, k, hid }; S.off.force = where === 'head' ? n : null;
-  $('#card h2').textContent = n; $('#card .cat').textContent = CATS[cat] + (where === 'head' ? ' da cabeça' : hands[0].h.parts.find(p => p.name === n)?.arm ? ' do braço' : ' da mão'); if (cat === 'brain' || cat === 'eye' || cat === 'skin' || cat === 'tooth') $('#card .cat').textContent = CATS[cat];
+  $('#card h2').textContent = n; $('#card .cat').textContent = CATS[cat] + (where === 'head' ? ' da cabeça' : ' da mão'); if (cat === 'brain' || cat === 'eye' || cat === 'skin' || cat === 'tooth') $('#card .cat').textContent = CATS[cat];
   document.querySelectorAll('#card dd').forEach((d, i) => { d.textContent = f[i]; }); $('#card').hidden = false; $('#card').scrollTop = 0;
 }
 function closeCard() { sel = null; S.off.force = null; $('#card').hidden = true; }
@@ -69,7 +68,7 @@ const focusKey = () => hover ?? (sel && (sel.k && labels.st.has(sel.k) ? sel.k :
 function buildParts(man) {
   const el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
   const cat = g => (g === 'handBone' ? 'bone' : g === 'handMuscle' ? 'muscle' : g);
-  for (const [where, title, list] of [['head', 'Cabeça', [...man.parts, { name: 'Globo ocular', g: 'eye' }]], ['hand', 'Mãos e braços', man.hand.parts]]) {
+  for (const [where, title, list] of [['head', 'Cabeça', [...man.parts, { name: 'Globo ocular', g: 'eye' }]], ['hand', 'Mãos', man.hand.parts]]) {
     const sec = el('section', {}, el('h2', { textContent: title })); sec.dataset.where = where;
     for (const k of Object.keys(CATS)) {
       const names = [...new Set(list.filter(p => cat(p.g) === k).map(p => p.name))].sort((a, b) => a.localeCompare(b, 'pt')); if (!names.length) continue;
@@ -87,15 +86,13 @@ function buildParts(man) {
 
 async function load() {
   msg('Carregando a anatomia 3D…');
-  const [man, bin] = await Promise.all([fetch('models/anatomia.json?v=2').then(r => r.json()), fetch('models/anatomia.bin?v=2').then(r => r.arrayBuffer())]);
+  const [man, bin] = await Promise.all([fetch('models/anatomia.json?v=3').then(r => r.json()), fetch('models/anatomia.bin?v=3').then(r => r.arrayBuffer())]);
   view = new View($('#gl'), man, bin); view.onError = t => tell('A placa de vídeo deste aparelho recusou parte do desenho. Detalhe: ' + (t || 'sem descrição'), 20000); labels = new Labels($('#labels'), man); face = new FaceSolver(man); hands = [new HandSolver(man), new HandSolver(man)]; buildParts(man); quiz.setParts(man); syncUI();
   hidden = { head: man.parts.map(p => p.name), hand: man.hand.parts.map(p => p.name) };
   msg('Carregando o rastreamento facial…');
-  const boot = (kind, order, file) => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => no(new Error(e.message || 'falha no rastreador')); w.onmessage = ({ data }) => (data.ready ? (console.info(kind, data.ready), ok(w)) : no(new Error(data.error))); w.postMessage({ init: kind, order, file, base: new URL('.', document.baseURI).href }); });
+  const boot = (kind, order) => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => no(new Error(e.message || 'falha no rastreador')); w.onmessage = ({ data }) => (data.ready ? (console.info(kind, data.ready), ok(w)) : no(new Error(data.error))); w.postMessage({ init: kind, order, base: new URL('.', document.baseURI).href }); });
   [W.face, W.hand] = await Promise.all([boot('face', import.meta.env.DEV && location.search.includes('cpu') ? ['CPU', 'GPU'] : ['GPU', 'CPU']), boot('hand', ['GPU', 'CPU'])]);
   W.face.onmessage = onFace; W.hand.onmessage = onHand; W.face.onerror = W.hand.onerror = console.error;
-  // o rastreador do braço entra depois, sem atrasar a abertura; sem ele o resto funciona igual
-  boot('pose', ['GPU', 'CPU'], POSE).then(w => { w.onmessage = onPose; w.onerror = console.error; W.pose = w; }).catch(e => console.warn('braço indisponível', e));
 }
 async function cameras() {
   const l = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), s = $('#cam'); s.hidden = l.length < 2;
@@ -104,7 +101,7 @@ async function cameras() {
 async function start(deviceId) {
   const src = import.meta.env.DEV && new URLSearchParams(location.search).get('src'); // só para testes
   if (src) { // simula uma webcam 720p em movimento
-    const im = window.testImg = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'), mv = +new URLSearchParams(location.search).get('move') || 0; c.width = 1280; c.height = 720; const k = Math.max(1280 / im.width, 720 / im.height);
+    const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'), mv = +new URLSearchParams(location.search).get('move') || 0; c.width = 1280; c.height = 720; const k = Math.max(1280 / im.width, 720 / im.height);
     setInterval(() => { const t = performance.now() / 1000 * 1.6; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#333'; g.fillRect(0, 0, 1280, 720); g.translate(640 + mv * 160 * Math.sin(t), 360 + mv * 30 * Math.sin(t * 2.1)); g.rotate(mv * .22 * Math.sin(t * .8)); g.scale(k, k); g.drawImage(im, -im.width / 2, -im.height / 2); }, 33);
     video = document.createElement('video'); video.muted = true; video.srcObject = c.captureStream(30); await video.play(); msg(''); return;
   }
@@ -122,9 +119,8 @@ async function start(deviceId) {
 
 const buf = new Float32Array(478 * 3), hb = new Float32Array(63);
 const fill = (lm, out) => { let cz = 0; if (lm.length > 30) for (const i of [10, 152, 234, 454, 168]) cz += lm[i].z / 5; for (let i = 0; i < lm.length; i++) { out[i * 3] = (lm[i].x - .5) * W0; out[i * 3 + 1] = (.5 - lm[i].y) * H0; out[i * 3 + 2] = -(lm[i].z - cz) * W0; } return out; };
-const POSE = 'pose_landmarker_' + (import.meta.env.DEV && new URLSearchParams(location.search).get('pose') || 'lite');
-const W = { face: null, hand: null, pose: null, fb: false, hbz: false, pbz: false }, STAT = { face: 0, hand: 0, pose: 0, render: 0, delay: 60 };
-let n = 0, faceA = 0, fps = 30, faceSeen = false, shown = null, prevT = 0, handT = 0, poseT = 0, faceT = 0, sentT = 0, handSeen = 0, latency = 45, interval = 45, watched = null, fresh = false, busy = false;
+const W = { face: null, hand: null, fb: false, hbz: false }, STAT = { face: 0, hand: 0, render: 0, delay: 60 };
+let n = 0, faceA = 0, fps = 30, faceSeen = false, shown = null, prevT = 0, handT = 0, faceT = 0, sentT = 0, handSeen = 0, latency = 45, interval = 45, watched = null, fresh = false, busy = false;
 const LAG = 26; // ms: atraso medido da suavização interna do MediaPipe, descontado no carimbo de tempo
 const queue = []; // quadros da câmera à espera do instante de aparecer
 
@@ -133,14 +129,13 @@ async function capture() {
   if (watched !== video) { watched = video; fresh = true; const v = video, next = () => { if (v !== video) return; fresh = true; v.requestVideoFrameCallback(next); }; v.requestVideoFrameCallback(next); }
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw || busy || frozen || video.readyState < 2 || !fresh) return;
   busy = true; fresh = false; const t = performance.now(), wf = HEAD() && !W.fb, wh = HANDS() && !W.hbz && t - handT > (hands.some(h => h.active) ? (HEAD() ? 85 : 0) : 350); if (wf) { W.fb = true; sentT = t; } if (wh) { W.hbz = true; handT = t; }
-  const wp = S.arm && HANDS() && W.pose && !W.pbz && t - poseT > (hands.some(h => h.armOn) ? Math.max(150, STAT.pose * 2.5) : 450) && hands.some(h => h.active); if (wp) { W.pbz = true; poseT = t; }
   try {
     const small = { resizeWidth: 800, resizeHeight: Math.round(vh * 800 / vw), resizeQuality: 'low' };
-    const [bmp, a, b, p] = await Promise.all([createImageBitmap(video), wf ? createImageBitmap(video, vw > 800 ? small : {}) : null, wh ? createImageBitmap(video) : null, wp ? createImageBitmap(video, vw > 800 ? small : {}) : null]);
-    if (vw !== W0 || vh !== H0) { W0 = vw; H0 = vh; f = vw * .9; face.recalibrate(); }
+    const [bmp, a, b] = await Promise.all([createImageBitmap(video), wf ? createImageBitmap(video, vw > 800 ? small : {}) : null, wh ? createImageBitmap(video) : null]);
+    if (vw !== W0 || vh !== H0) { W0 = vw; H0 = vh; f = Math.max(vw, vh) * .9; face.recalibrate(); }
     queue.push({ bmp, t }); while (queue.length > 7) queue.shift().bmp.close(); n++;
-    if (a) W.face.postMessage({ id: n, bmp: a, t }, [a]); if (b) W.hand.postMessage({ id: n, bmp: b, t }, [b]); if (p) W.pose.postMessage({ id: n, bmp: p, t }, [p]);
-  } catch (e) { if (wf) W.fb = false; if (wh) W.hbz = false; if (wp) W.pbz = false; console.warn(e); }
+    if (a) W.face.postMessage({ id: n, bmp: a, t }, [a]); if (b) W.hand.postMessage({ id: n, bmp: b, t }, [b]);
+  } catch (e) { if (wf) W.fb = false; if (wh) W.hbz = false; console.warn(e); }
   busy = false;
 }
 function onFace({ data: r }) {
@@ -161,21 +156,6 @@ function onHand({ data: r }) {
     used.add(h); h.vote = h.active ? h.vote + (r.side[i] - h.vote) * .15 : r.side[i]; h.push(hb, h.vote > 0, r.t);
   });
   hands.forEach(h => { if (!used.has(h)) h.active = false; });
-}
-/** Ombro, cotovelo e punho: cada mão visível recebe o braço cujo punho está junto dela. */
-const ab = new Float32Array(9);
-function onPose({ data: r }) {
-  W.pbz = false; if (r.error) { console.warn(r.error); return; } STAT.pose = r.ms; if (frozen || !HANDS() || !S.arm) return; const taken = new Set();
-  const px = i => [(r.lm[i].x - .5) * W0, (.5 - r.lm[i].y) * H0], dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  for (const h of hands) {
-    if (!h.active || !h.s) { h.noArm(); continue; } let best = null; const size = h.s * 90; // palma, em px
-    if (r.lm) for (const k of [0, 1]) if (!taken.has(k)) { const d = dist(px(15 + k), h.wrist) + (h.left === (k === 0) ? 0 : size * .6); if (d < size * 1.6 && (!best || d < best.d)) best = { k, d }; }
-    if (!best || Math.min(r.lm[13 + best.k].visibility, r.lm[15 + best.k].visibility) < .4) { if (r.t - (h.armT ?? 0) > 450) h.noArm(); continue; }
-    const k = best.k, [s, e, w] = [11 + k, 13 + k, 15 + k], g = i => [r.world[i].x, r.world[i].y, r.world[i].z], u = (a, b) => { const d = g(a).map((v, j) => v - g(b)[j]); return d[2] / (Math.hypot(...d) || 1); }; taken.add(k); h.armT = r.t;
-    // o rastreador marca o cotovelo para dentro da dobra; a articulação fica mais para fora
-    const P = px(s), Q = px(e), R = px(w), n1 = dist(P, Q) || 1, n2 = dist(R, Q) || 1, out = [0, 1].map(j => Q[j] - ((P[j] - Q[j]) / n1 + (R[j] - Q[j]) / n2) * h.s * 9);
-    ab.set([...P, u(s, e), ...out, u(e, w), ...px(w), 0]); h.pushArm(ab, r.t);
-  }
 }
 // 2) Cada quadro aparece com um pequeno atraso fixo, já com os pontos do seu próprio instante:
 //    o vídeo mantém o ritmo da câmera e a anatomia continua colada nele.
@@ -200,19 +180,19 @@ function lensStep(dt) {
   lens.nx += (lens.x - lens.nx) * k; lens.ny += (lens.y - lens.ny) * k; lens.nr += (S.lensR - lens.nr) * k; return lensPx();
 }
 function render(dt) {
-  const { w, h, s } = layout(), qv = quiz.view(), pv = qv || S.peel === null ? null : peel(peelNow += Math.abs(S.peel - peelNow) < .002 ? S.peel - peelNow : Math.max(-2 * dt, Math.min(2 * dt, (S.peel - peelNow) * (1 - Math.exp(-dt * 12)))), layerOn, S.power, S.arm && hands.some(q => q.armA > .3)), L = qv?.L ?? pv?.L ?? layersFor(), off = qv ? { head: NONE, hand: NONE, only: quiz.item.n, where: quiz.item.where } : pv ? { ...S.off, seen: pv.seen } : { ...S.off }, ln = lensStep(dt), m = S.mirror ? -1 : 1, to = (x, y) => [w / 2 + x * s * m, h / 2 - y * s];
-  faceA += ((faceSeen ? 1 : 0) - faceA) * (1 - Math.exp(-dt * 12)); hands.forEach(q => { q.alpha += ((q.active ? 1 : 0) - q.alpha) * (1 - Math.exp(-dt * 14)); q.armA += ((q.active && q.armOn && S.arm ? 1 : 0) - q.armA) * (1 - Math.exp(-dt * 10)); if (!q.A) q.armA = 0; });
+  const { w, h, s } = layout(), qv = quiz.view(), pv = qv || S.peel === null ? null : peel(peelNow += Math.abs(S.peel - peelNow) < .002 ? S.peel - peelNow : Math.max(-2 * dt, Math.min(2 * dt, (S.peel - peelNow) * (1 - Math.exp(-dt * 12)))), layerOn, S.power), L = qv?.L ?? pv?.L ?? layersFor(), off = qv ? { head: NONE, hand: NONE, only: quiz.item.n, where: quiz.item.where } : pv ? { ...S.off, seen: pv.seen } : { ...S.off }, ln = lensStep(dt), m = S.mirror ? -1 : 1, to = (x, y) => [w / 2 + x * s * m, h / 2 - y * s];
+  faceA += ((faceSeen ? 1 : 0) - faceA) * (1 - Math.exp(-dt * 12)); hands.forEach(q => { q.alpha += ((q.active ? 1 : 0) - q.alpha) * (1 - Math.exp(-dt * 14)); });
   const hot = hover && labels.hits.find(q => q.k === hover); view.hi.fill(0); view.hiH.fill(0); hot?.ids.forEach(i => { if (i >= 0) view.hi[i] = 1; }); if (hot?.hid !== undefined) view.hiH[hot.hid] = 1;
   if (sel) { if (sel.hid !== undefined) view.hiH[sel.hid] = 1; else if (sel.where === 'head') hidden.head.forEach((x, i) => { if (x === sel.n) view.hi[i] = 1; }); else hidden.hand.forEach((x, i) => { if (x === sel.n || (sel.n === 'Ossos do carpo' && i < 8)) view.hiH[i] = 1; }); }
-  if (qv) { const v = quiz.reveal ? 1 : .8 + .2 * Math.sin(performance.now() / 260), l = quiz.item.where === 'head' ? 'head' : 'hand', a = l === 'head' ? view.hi : view.hiH; hidden[l].forEach((x, i) => { if (x === quiz.item.n) a[i] = v; else if (quiz.solo && hands[0].h.parts[i].g === 'handMuscle') a[i] = -1; }); }
+  if (qv) { const v = quiz.reveal ? 1 : .8 + .2 * Math.sin(performance.now() / 260), l = quiz.item.where === 'head' ? 'head' : 'hand', a = l === 'head' ? view.hi : view.hiH; hidden[l].forEach((x, i) => { if (x === quiz.item.n) a[i] = v; }); }
   hidden.head.forEach((x, i) => { if (off.head.has(x)) view.hi[i] = -1; }); hidden.hand.forEach((x, i) => { if (off.hand.has(x)) view.hiH[i] = -1; });
   view.vid.uDim.value = qv?.dim ?? pv?.dim ?? S.dim ?? (MODES[S.mode].bone[0] === 'x' ? .86 : 1);
   const vis = hands.filter(q => q.O); view.render(face.T ? face : null, faceA, vis, L, qv?.dark ?? pv?.dark ?? MODES[S.mode].dark, f, pv?.ghost, pv ? pv.mask : null, ln && { x: S.mirror ? layout.r.x + layout.r.w - ln.x : ln.x - layout.r.x, y: layout.r.y + layout.r.h - ln.y, r: ln.r, w: layout.r.w, h: layout.r.h });
   if (ln) { off.ring = ln; off.inside = (x, y) => Math.hypot(x - ln.x, y - ln.y) < ln.r - 3; }
   labels.draw(w, h, Math.min(devicePixelRatio, 2), face.T ? face : null, faceA, vis, qv ? quiz.reveal : S.labels > 0, L, to, f, qv ? ['f', 'h0', 'h1'].map(p => p + quiz.item.n).find(k => labels.st.has(k)) ?? null : focusKey(), qv ? 2 : S.labels, dt, off);
-  if (quiz.on) quiz.need(faceSeen, hands.some(q => q.active), quiz.item?.arm && hands.some(q => q.active && q.armA > .4 && q.h.parts.some(p => { if (p.name !== quiz.item.n) return false; const v = q.point(p.bone, p.c, f); return Math.abs(v[0]) < W0 / 2 && Math.abs(v[1]) < H0 / 2; })));
+  if (quiz.on) quiz.need(faceSeen, hands.some(q => q.active));
   if (recorder.active) { recorder.frame(view.r.domElement, layout.r, labels.cv, S.mirror); const t = Math.floor((performance.now() - recorder.t0) / 1000), x = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); if ($('#recTime').textContent !== x) $('#recTime').textContent = x; }
-  $('#hint').textContent = S.region === 'maos' ? 'Mostre as mãos para a câmera.' : S.region === 'cabeca' ? 'Fique de frente para a câmera.' : 'Fique de frente para a câmera. Levante as mãos para ver os ossos delas e dos braços.';
+  $('#hint').textContent = S.region === 'maos' ? 'Mostre as mãos para a câmera.' : S.region === 'cabeca' ? 'Fique de frente para a câmera.' : 'Fique de frente para a câmera. Levante as mãos para ver os ossos delas.';
   $('#hint').hidden = quiz.on || document.body.classList.contains('clean') || faceSeen || hands.some(q => q.active) || !$('#msg').hidden;
 }
 let tk = 0;
@@ -248,8 +228,7 @@ $('#peel').oninput = e => setPeel(e.target.value / 100); document.querySelectorA
 const onStage = e => { const r = $('#labels').getBoundingClientRect(); return [(e.clientX - r.left) * innerWidth / r.width, (e.clientY - r.top) * innerHeight / r.height]; };
 const setLensR = r => { S.lensR = Math.min(.6, Math.max(.1, r)); $('#lensR').value = S.lensR * 100; };
 function toggleLens() { S.lens = !S.lens; if (S.lens) { lens.x = lens.nx = .5; lens.y = lens.ny = .42; lens.nr = 0; if (!localStorage.getItem('raiox-lente')) { tell(TOUCH ? 'Arraste a lente com o dedo. Use dois dedos para mudar o tamanho.' : 'Arraste a lente com o mouse. Use a rodinha para mudar o tamanho.', 6000); try { localStorage.setItem('raiox-lente', '1'); } catch { /* navegação privada */ } } } syncUI(); }
-const toggleArm = () => { if (!HANDS()) return; S.arm = !S.arm; if (!S.arm) hands.forEach(h => h.noArm()); syncUI(); };
-$('#armBtn').onclick = toggleArm; $('#lensBtn').onclick = toggleLens; $('#lensR').oninput = e => { setLensR(e.target.value / 100); save(); };
+$('#lensBtn').onclick = toggleLens; $('#lensR').oninput = e => { setLensR(e.target.value / 100); save(); };
 const fingers = new Map(); let grab = null, lensMoved = false; // dedos (ou mouse) sobre a imagem
 const onImage = e => S.lens && !quiz.on && (e.target.closest?.('#stage') || e.target === document.body || e.target === document.documentElement);
 const pinch = () => { const [a, b] = [...fingers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])) }; };
@@ -290,7 +269,7 @@ $('#more').onclick = () => { const o = $('#bar').classList.toggle('open'); $('#m
 if (!document.documentElement.requestFullscreen) $('#full').hidden = true;
 let idle; const awake = e => { hover = quiz.on || e.target.closest?.('#bar,#parts,#card') ? null : labels?.hit(...onStage(e))?.k ?? null; document.body.style.cursor = hover ? 'pointer' : onImage(e) ? (fingers.size ? 'grabbing' : 'grab') : ''; document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => { if ((TOUCH || !document.querySelector('#bar:hover')) && !$('#bar').classList.contains('open') && $('#parts').hidden && !quiz.on) document.body.classList.add('idle'); }, 4000); };
 addEventListener('pointermove', awake); addEventListener('pointerdown', awake);
-addEventListener('keydown', e => { if (e.ctrlKey || e.altKey || e.metaKey || /^(SELECT|TEXTAREA)$/.test(e.target.tagName)) return; if (quiz.press(e)) return; const kk = e.key.toLowerCase(); if (kk === 'q') return openQuiz(); if (kk === 'l') return toggleLens(); if (kk === 'b') return toggleArm(); if (kk === 'h') return clean(!document.body.classList.contains('clean')); if (kk === 'g') { if (!e.repeat) toggleRec(); return; } if (kk === 'p') { if (document.body.classList.contains('clean')) clean(false); return parts($('#parts').hidden); } if (e.key === 'Escape') return sel ? closeCard() : parts(false); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (e.target.id === 'peel' || e.target.type === 'range') return; e.preventDefault(); return setPeel((S.peel ?? $('#peel').value / 100) + (e.key === 'ArrowRight' ? .05 : -.05)); } const k = { 1: 'raiox', 2: 'ossos', 3: 'musculos', 4: 'cerebro' }[e.key]; if (k) document.querySelector(`[data-mode=${k}]`).click(); else if (kk === 'n') $('#names').click(); else if (kk === 'f') $('#full').click(); });
+addEventListener('keydown', e => { if (e.ctrlKey || e.altKey || e.metaKey || /^(SELECT|TEXTAREA)$/.test(e.target.tagName)) return; if (quiz.press(e)) return; const kk = e.key.toLowerCase(); if (kk === 'q') return openQuiz(); if (kk === 'l') return toggleLens(); if (kk === 'h') return clean(!document.body.classList.contains('clean')); if (kk === 'g') { if (!e.repeat) toggleRec(); return; } if (kk === 'p') { if (document.body.classList.contains('clean')) clean(false); return parts($('#parts').hidden); } if (e.key === 'Escape') return sel ? closeCard() : parts(false); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (e.target.id === 'peel' || e.target.type === 'range') return; e.preventDefault(); return setPeel((S.peel ?? $('#peel').value / 100) + (e.key === 'ArrowRight' ? .05 : -.05)); } const k = { 1: 'raiox', 2: 'ossos', 3: 'musculos', 4: 'cerebro' }[e.key]; if (k) document.querySelector(`[data-mode=${k}]`).click(); else if (kk === 'n') $('#names').click(); else if (kk === 'f') $('#full').click(); });
 // tela sempre acesa enquanto o app está aberto
 const stayOn = () => { if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').catch(() => {}); }; document.addEventListener('visibilitychange', stayOn); stayOn();
 /** Na web, guarda o app no aparelho para instalar e usar sem internet. */

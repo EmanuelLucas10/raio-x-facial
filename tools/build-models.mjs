@@ -1,6 +1,6 @@
 // Converte os STL do BodyParts3D em um único arquivo binário leve, já alinhado ao
 // rosto de referência do MediaPipe (cm, y para cima, z para a câmera).
-// Uso: node tools/build-models.mjs <pasta com stl/, hand/, arm/, parts.txt, canonical.obj>
+// Uso: node tools/build-models.mjs <pasta com stl/, hand/, parts.txt, canonical.obj>
 import fs from 'node:fs';
 import path from 'node:path';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
@@ -157,7 +157,7 @@ function fibers(p, kind) {
 const bufs = []; let off = 0;
 const put = a => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), r = { o: off, n: a.length }; bufs.push(b); off += b.length; const pad = (4 - off % 4) % 4; if (pad) { bufs.push(Buffer.alloc(pad)); off += pad; } return r; };
 const i16 = (v, s) => Math.max(-32767, Math.min(32767, Math.round(v / s * 32767)));
-const manifest = { scale: 20, handScale: 600, groups: {}, parts: [], canon: canon.flat().map(v => +v.toFixed(4)) };
+const manifest = { scale: 20, handScale: 200, groups: {}, parts: [], canon: canon.flat().map(v => +v.toFixed(4)) };
 
 console.time('cabeça');
 const parts = list.filter(p => p.g !== 'eye').map(p => prep(p, warp, RATIO[p.g]));
@@ -225,53 +225,27 @@ const tipOf = (b, from) => { let d = 0, t; for (let i = 0; i < b.full.length; i 
 J[1] = cmc[0]; J[2] = joint(hb[8], hb[13]); J[3] = joint(hb[13], hb[22]); J[4] = tipOf(hb[22], J[3]);
 for (let f = 1; f < 5; f++) { const b = 1 + f * 4; J[b] = joint(hb[8 + f], hb[13 + f]); J[b + 1] = joint(hb[13 + f], hb[17 + f]); J[b + 2] = joint(hb[17 + f], hb[22 + f]); J[b + 3] = tipOf(hb[22 + f], J[b + 2]); }
 { let top = -1e9; const c = [0, 0, 0, 0]; for (const b of hb.slice(0, 3)) for (let i = 0; i < b.full.length; i += 3) top = Math.max(top, b.full[i + 1]); for (const b of hb.slice(0, 3)) for (let i = 0; i < b.full.length; i += 3) if (b.full[i + 1] > top - 6) { for (let k = 0; k < 3; k++) c[k] += b.full[i + k]; c[3]++; } J[0] = c.slice(0, 3).map(x => x / c[3]); }
-// ---------- antebraço e braço (mesma origem da mão) ----------
-const AB = [['FMA23464', 'Rádio'], ['FMA23467', 'Ulna'], ['FMA23130', 'Úmero']];
-const AM = { FMA37684: 'Bíceps braquial', FMA37686: 'Bíceps braquial', FMA37668: 'Braquial', FMA37665: 'Coracobraquial', FMA37695: 'Tríceps braquial', FMA37697: 'Tríceps braquial', FMA37699: 'Tríceps braquial', FMA37705: 'Ancôneo', FMA38486: 'Braquiorradial',
-  FMA38560: 'Pronador redondo', FMA38562: 'Pronador redondo', FMA38454: 'Pronador quadrado', FMA38460: 'Flexor radial do carpo', FMA38463: 'Palmar longo', FMA38617: 'Flexor ulnar do carpo', FMA38619: 'Flexor ulnar do carpo', FMA38638: 'Flexor superficial dos dedos', FMA38640: 'Flexor superficial dos dedos',
-  FMA38479: 'Flexor profundo dos dedos', FMA38482: 'Flexor longo do polegar', FMA38495: 'Extensor radial longo do carpo', FMA38498: 'Extensor radial curto do carpo', FMA38501: 'Extensor dos dedos', FMA38504: 'Extensor do dedo mínimo', BP45: 'Extensor ulnar do carpo', BP47: 'Extensor ulnar do carpo',
-  FMA38513: 'Supinador', FMA38516: 'Abdutor longo do polegar', FMA38519: 'Extensor curto do polegar', FMA38522: 'Extensor longo do polegar', FMA38525: 'Extensor do indicador' };
-const ab = AB.map(([id, label]) => prep({ id, n: names[id], label, file: path.join(SRC, 'arm', id + '.stl') }, hx, .9));
-const am = Object.entries(AM).map(([id, label]) => prep({ id, n: names[id], label, file: path.join(SRC, 'arm', id + '.stl') }, hx, .07));
-const [rad, uln, hum] = ab.map(b => b.full), mean = (q, ok) => { const c = [0, 0, 0]; let n = 0; for (let i = 0; i < q.length; i += 3) if (ok(q[i], q[i + 1], q[i + 2])) { for (let k = 0; k < 3; k++) c[k] += q[i + k]; n++; } return c.map(v => v / n); };
-const lim = (q, k) => { let a = 1e9, b = -1e9; for (let i = k; i < q.length; i += 3) { a = Math.min(a, q[i]); b = Math.max(b, q[i]); } return [a, b]; };
-{ // articulações: cotovelo, ombro, pontas do rádio e da ulna, e o eixo em que o cotovelo dobra
-  const elbow = joint(ab[2], ab[1]), hy = lim(hum, 1), ry = lim(rad, 1), uy = lim(uln, 1), low = [];
-  for (let i = 0; i < hum.length; i += 3) if (hum[i + 1] < hy[0] + 28) low.push([...hum.subarray(i, i + 3)]);
-  let best = [0]; for (let i = 0; i < low.length; i += 7) for (let j = 0; j < low.length; j += 7) { const d = Math.hypot(low[i][0] - low[j][0], low[i][2] - low[j][2]); if (d > best[0]) best = [d, low[i], low[j]]; }
-  const [, e1, e2] = best, sg = e1[0] < e2[0] ? 1 : -1, hinge = e1.map((v, k) => (v - e2[k]) * sg), hl = Math.hypot(...hinge);
-  manifest.arm = { elbow, shoulder: mean(hum, (x, y) => y > hy[1] - 38), radTop: mean(rad, (x, y) => y > ry[1] - 8), radEnd: mean(rad, (x, y) => y < ry[0] + 10), ulnTop: elbow, ulnEnd: mean(uln, (x, y) => y < uy[0] + 10), hinge: hinge.map(v => v / hl) };
-  for (const k in manifest.arm) manifest.arm[k] = manifest.arm[k].map(v => +v.toFixed(3)); console.log('braço', JSON.stringify(manifest.arm));
-}
 manifest.hand = { J: J.map(j => j.map(x => +x.toFixed(2))), cmc: cmc.map(j => j.map(x => +x.toFixed(2))), parts: [] };
 console.log('juntas', JSON.stringify(manifest.hand.J));
-const av = voxels(ab, 2), amv = voxels([...ab, ...am], 2), all = [...hb, ...ab];
-const hv = voxels(hb, 1), hmv = voxels([...hb, ...hm], 1), grids = all.map(b => new Grid(b.full, 4));
-const box = all.map(b => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < b.full.length; i++) { lo[i % 3] = Math.min(lo[i % 3], b.full[i]); hi[i % 3] = Math.max(hi[i % 3], b.full[i]); } return q => Math.hypot(...[0, 1, 2].map(k => Math.max(lo[k] - q[k], 0, q[k] - hi[k]))); });
-for (const [g, ps] of [['handBone', hb], ['handMuscle', hm], ['armBone', ab], ['armMuscle', am]]) {
-  const arm = g.startsWith('arm'), soft = g.endsWith('Muscle');
+const hv = voxels(hb, 1), hmv = voxels([...hb, ...hm], 1), grids = hb.map(b => new Grid(b.full, 4));
+const box = hb.map(b => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < b.full.length; i++) { lo[i % 3] = Math.min(lo[i % 3], b.full[i]); hi[i % 3] = Math.max(hi[i % 3], b.full[i]); } return q => Math.hypot(...[0, 1, 2].map(k => Math.max(lo[k] - q[k], 0, q[k] - hi[k]))); });
+for (const [g, ps] of [['handBone', hb], ['handMuscle', hm]]) {
   const nv = ps.reduce((s, p) => s + p.pos.length / 3, 0), ni = ps.reduce((s, p) => s + p.idx.length, 0);
   const P = new Int16Array(nv * 4), N = new Int8Array(nv * 4), M = new Uint8Array(nv * 4), F = new Int16Array(nv * 4), X = new Uint8Array(nv * 4), W = new Uint8Array(nv * 4), I = new Uint32Array(ni); let v = 0, k = 0;
   ps.forEach((p, pi) => {
-    const pid = manifest.hand.parts.length, n = p.pos.length / 3, ao = arm ? bakeAO(p, soft ? amv : av, 2, 10) : bakeAO(p, soft ? hmv : hv, 1, 14), fib = soft ? fibers(p, '') : null; let c = [0, 0, 0]; const use = new Float64Array(30);
+    const pid = manifest.hand.parts.length, n = p.pos.length / 3, ao = bakeAO(p, g === 'handBone' ? hv : hmv, 1, 14), fib = g === 'handMuscle' ? fibers(p, '') : null; const c = [0, 0, 0];
     for (let i = 0; i < n; i++) {
       const q = p.pos.subarray(i * 3, i * 3 + 3); for (let a = 0; a < 3; a++) c[a] += q[a] / n;
-      P.set([...q].map(x => i16(x, 600)).concat(0), v * 4); N.set([0, 1, 2].map(a => Math.round(p.nor[i * 3 + a] * 127)).concat(0), v * 4); M.set([pid, ao[i], 0, 0], v * 4);
+      P.set([...q].map(x => i16(x, 200)).concat(0), v * 4); N.set([0, 1, 2].map(a => Math.round(p.nor[i * 3 + a] * 127)).concat(0), v * 4); M.set([pid, ao[i], 0, 0], v * 4);
       if (fib) {
         F.set([0, 1, 2].map(z => i16(fib[i * 4 + z], 200)).concat(Math.round(fib[i * 4 + 3] * 32767)), v * 4);
-        let d, w;
-        if (arm) { // tendões seguem o osso mais próximo; perto das juntas os dois ossos dividem o movimento
-          let near = 90; d = box.map((f, b) => [b, f(q)]).sort((a, b) => a[1] - b[1]).map(([b, e]) => { const m = near; if (e > m) return [b, 1e3]; const r = grids[b].nearest(...q, m).d; near = Math.min(near, r + 14); return [b, r]; }).sort((a, b) => a[1] - b[1]).slice(0, 4); w = d.map(e => 1 / (4 + e[1]) ** 4 * (e[1] < d[0][1] + 14));
-        } else { d = grids.slice(0, 27).map((gr, b) => [b, b < 18 && box[b](q) < 25 ? gr.nearest(...q, 25).d : 25]).sort((a, b) => a[1] - b[1]).slice(0, 4); w = d.map(e => e[1] >= 25 ? 0 : 1 / (1.5 + e[1]) ** 3); }
-        const s = w.reduce((a, b) => a + b) || 1; use[d[0][0]]++;
+        const d = grids.map((gr, b) => [b, b < 18 && box[b](q) < 25 ? gr.nearest(...q, 25).d : 25]).sort((a, b) => a[1] - b[1]).slice(0, 4), w = d.map(e => e[1] >= 25 ? 0 : 1 / (1.5 + e[1]) ** 3), s = w.reduce((a, b) => a + b) || 1;
         const wi = w.map(x => Math.floor(x / s * 255)); wi[0] += 255 - wi.reduce((a, b) => a + b); X.set(d.map(e => e[0]), v * 4); W.set(wi, v * 4);
-      } else { X[v * 4] = arm ? 27 + pi : pi; W[v * 4] = 255; }
+      } else { X[v * 4] = pi; W[v * 4] = 255; }
       v++;
     }
     for (const x of p.idx) I[k++] = x + v - n;
-    let bone; // o nome do músculo do braço aponta para a parte carnuda, não para o tendão
-    if (arm) { bone = soft ? 27 + [27, 28, 29].map(b => use[b]).reduce((a, x, i, l) => (x > l[a] ? i : a), 0) : 27 + pi; if (soft) { const o = v - n, m = [0, 0, 0, 0]; for (let i = 0; i < n; i++) if (X[(o + i) * 4] === bone) { for (let a = 0; a < 3; a++) m[a] += p.pos[i * 3 + a]; m[3]++; } c = m.slice(0, 3).map(x => x / m[3]); } }
-    manifest.hand.parts.push({ id: p.id, name: p.label, g: g.replace('arm', 'hand'), c: c.map(x => +x.toFixed(2)), ...(arm ? { arm: 1, bone } : {}) });
+    manifest.hand.parts.push({ id: p.id, name: p.label, g, c: c.map(x => +x.toFixed(2)) });
   });
   manifest.groups[g] = { P: put(P), N: put(N), M: put(M), F: put(F), X: put(X), W: put(W), I: put(I) }; console.log(g, ps.length, ni / 3, 'triângulos');
 }

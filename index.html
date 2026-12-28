@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Veja em tempo real os ossos, músculos e o cérebro por dentro do seu rosto, das suas mãos e dos seus braços."><meta name="theme-color" content="#07090d">
+<meta name="description" content="Veja em tempo real os ossos, músculos e o cérebro por dentro do seu rosto e das suas mãos."><meta name="theme-color" content="#07090d">
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icones/180.png">
 <meta name="author" content="Emanuel Lucas Lima Xavier Pereira">
 <title>Raio-X Facial</title>
@@ -10,13 +10,13 @@
 </head>
 <body>
 <main id="stage"><canvas id="gl"></canvas><canvas id="labels"></canvas></main>
-<div id="hint" hidden>Fique de frente para a câmera. Levante as mãos para ver os ossos delas e dos braços.</div>
+<div id="hint" hidden>Fique de frente para a câmera. Levante as mãos para ver os ossos delas.</div>
 <div id="msg"><p>Iniciando…</p><button id="retry" hidden>Tentar de novo</button><span class="by">Criado por <b>Emanuel Lucas Lima Xavier Pereira</b></span></div>
 <div id="fps"></div>
 <nav id="bar" aria-label="Controles">
   <div class="row modes"><button data-mode="raiox">Raio-X</button><button data-mode="ossos">Ossos</button><button data-mode="musculos">Músculos</button><button data-mode="cerebro">Cérebro</button><button id="quizBtn" title="Tecla Q">Quiz</button><button id="more" aria-expanded="false">Mais</button></div>
   <div class="peel"><input id="peel" type="range" min="0" max="300" step="1" value="0" aria-label="Camadas, da pele ao cérebro" title="Setas ← e →"><button id="lensBtn" title="Tecla L">Lente</button><div><button data-step="0">Pele</button><button data-step="1">Músculos</button><button data-step="2">Ossos</button><button data-step="3">Cérebro</button></div></div>
-  <div class="row layers"><span class="seg" role="group" aria-label="Região do corpo"><button data-region="cabeca">Cabeça</button><button data-region="maos">Mãos</button><button data-region="ambos">Os dois</button></span><button id="armBtn" title="Tecla B">Braços</button><button data-layer="bone">Ossos</button><button data-layer="tooth">Dentes</button><button data-layer="muscle">Músculos</button><button data-layer="brain">Cérebro</button><button data-layer="eye">Olhos</button><button data-layer="skin">Pele</button></div>
+  <div class="row layers"><span class="seg" role="group" aria-label="Região do corpo"><button data-region="cabeca">Cabeça</button><button data-region="maos">Mãos</button><button data-region="ambos">Os dois</button></span><button data-layer="bone">Ossos</button><button data-layer="tooth">Dentes</button><button data-layer="muscle">Músculos</button><button data-layer="brain">Cérebro</button><button data-layer="eye">Olhos</button><button data-layer="skin">Pele</button></div>
   <div class="row tools"><button id="partsBtn" aria-expanded="false" aria-controls="parts" title="Tecla P">Escolher partes</button><button id="names"></button><label>Brilho <input id="power" type="range" min=".4" max="1.8" step=".05" value="1"></label><label id="lensSize" hidden>Tamanho da lente <input id="lensR" type="range" min="10" max="60" step="1"></label><button id="freeze">Congelar</button><button id="rec" title="Tecla G">Gravar vídeo</button><label class="mic"><input id="mic" type="checkbox"> Com som</label><button id="photo">Salvar foto</button><button id="calib" title="Fique de frente, com a boca fechada">Recalibrar</button><button id="mirror">Espelhar</button><button id="full">Tela cheia</button><button id="hide" title="Tecla H">Ocultar interface</button><select id="cam" aria-label="Câmera" hidden></select></div>
   <small class="by">Criado por <b>Emanuel Lucas Lima Xavier Pereira</b></small>
   <small>Anatomia: BodyParts3D, © The Database Center for Life Science, CC BY-SA 2.1 JP (adaptada). O vídeo não sai do seu aparelho.</small>
